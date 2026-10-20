@@ -1,0 +1,880 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Config",
+  "description": "aurarr configuration. Each top-level section enables a role.",
+  "type": "object",
+  "properties": {
+    "$schema": {
+      "description": "Path or URL of the JSON Schema, for editor support. Ignored at runtime.",
+      "type": [
+        "string",
+        "null"
+      ],
+      "default": null
+    },
+    "log_level": {
+      "description": "tracing filter, e.g. \"info\" or \"aurarr=debug\".",
+      "type": "string",
+      "default": "info"
+    },
+    "server": {
+      "description": "Present on the machine that owns the library.",
+      "anyOf": [
+        {
+          "$ref": "#/$defs/ServerConfig"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "worker": {
+      "description": "Present on every machine that should process jobs (including the server, if wanted).",
+      "anyOf": [
+        {
+          "$ref": "#/$defs/WorkerConfig"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    }
+  },
+  "additionalProperties": false,
+  "$defs": {
+    "ArrConfig": {
+      "type": "object",
+      "properties": {
+        "api_base": {
+          "type": "string",
+          "default": "/api/v3"
+        },
+        "api_key": {
+          "type": "string"
+        },
+        "kind": {
+          "$ref": "#/$defs/ArrKind"
+        },
+        "path_map": {
+          "description": "Maps paths as the arr sees them to paths as this server sees them.",
+          "type": "array",
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/PathMap"
+          }
+        },
+        "rescan": {
+          "description": "Ask the arr to rescan the item after a file is replaced.",
+          "type": "boolean",
+          "default": true
+        },
+        "url": {
+          "description": "Base URL, e.g. \"http://radarr:7878\".",
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "kind",
+        "url",
+        "api_key"
+      ]
+    },
+    "ArrKind": {
+      "type": "string",
+      "enum": [
+        "radarr",
+        "sonarr"
+      ]
+    },
+    "AudioRules": {
+      "description": "Rules for audio tracks.",
+      "type": "object",
+      "properties": {
+        "drop": {
+          "description": "Languages to always drop, applied after `keep`.",
+          "type": "array",
+          "default": [],
+          "items": {
+            "type": "string"
+          }
+        },
+        "keep": {
+          "description": "Languages to keep. Tokens: \"*\" (all), \"original\" (from Radarr/Sonarr), a language name, or a code.",
+          "type": "array",
+          "default": [
+            "*"
+          ],
+          "items": {
+            "type": "string"
+          }
+        },
+        "keep_untagged": {
+          "description": "Keep tracks with no language tag (or \"und\").",
+          "type": "boolean",
+          "default": true
+        },
+        "require_original": {
+          "description": "Change audio only when Radarr/Sonarr reports the original language and at least one track\nis tagged with it; otherwise leave every audio track as it is. Always on when `keep`\ncontains \"original\". Set false to apply lists like [\"eng\"] without asking the arr.",
+          "type": "boolean",
+          "default": true
+        }
+      },
+      "additionalProperties": false
+    },
+    "Codec": {
+      "type": "string",
+      "enum": [
+        "hevc",
+        "av1",
+        "h264"
+      ]
+    },
+    "DolbyVisionPolicy": {
+      "oneOf": [
+        {
+          "description": "Leave Dolby Vision files completely untouched.",
+          "type": "string",
+          "const": "skip"
+        },
+        {
+          "description": "Allow track cleanup (stream copy) but never re-encode the video.",
+          "type": "string",
+          "const": "remux_only"
+        }
+      ]
+    },
+    "EncoderOverride": {
+      "description": "Overrides or adds an ffmpeg encoder definition.",
+      "type": "object",
+      "properties": {
+        "args": {
+          "description": "Encoder arguments (quality, preset).",
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "type": "string"
+          }
+        },
+        "args_10bit": {
+          "description": "Extra arguments for 10-bit sources. An empty list marks 10-bit as unsupported.",
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "type": "string"
+          }
+        },
+        "codec": {
+          "description": "Required when defining an encoder that is not built in.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Codec"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "hardware": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "input_args": {
+          "description": "Arguments placed before `-i`.",
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "type": "string"
+          }
+        },
+        "video_filter": {
+          "description": "Video filter appended for this encoder (e.g. hwupload for VAAPI).",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "additionalProperties": false
+    },
+    "HdrPolicy": {
+      "oneOf": [
+        {
+          "description": "Never re-encode HDR video (PQ / HLG). Track cleanup still applies.",
+          "type": "string",
+          "const": "skip"
+        },
+        {
+          "description": "Re-encode HDR video as 10-bit, copying color tags. Static mastering metadata may be lost.",
+          "type": "string",
+          "const": "encode"
+        }
+      ]
+    },
+    "JellyfinConfig": {
+      "type": "object",
+      "properties": {
+        "api_key": {
+          "type": "string"
+        },
+        "path_map": {
+          "description": "Maps server paths to paths as Jellyfin sees them.",
+          "type": "array",
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/PathMap"
+          }
+        },
+        "url": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "url",
+        "api_key"
+      ]
+    },
+    "JobKind": {
+      "oneOf": [
+        {
+          "description": "Stream copy only: drop audio/subtitle tracks.",
+          "type": "string",
+          "const": "remux"
+        },
+        {
+          "description": "Re-encode video (and drop tracks in the same pass).",
+          "type": "string",
+          "const": "encode"
+        }
+      ]
+    },
+    "LibraryConfig": {
+      "type": "object",
+      "properties": {
+        "arr": {
+          "description": "Key into `arrs` used for original-language lookup and rescans.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "name": {
+          "type": "string"
+        },
+        "path": {
+          "description": "Library root as this server sees it.",
+          "type": "string"
+        },
+        "profile": {
+          "type": "string",
+          "default": "default"
+        },
+        "retention_days": {
+          "description": "Overrides the server retention_days.",
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint32",
+          "minimum": 0
+        },
+        "staging_dir": {
+          "description": "Overrides the server staging_dir. Use the same filesystem as `path` for instant swaps.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "trash_dir": {
+          "description": "Overrides the server trash_dir.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "name",
+        "path"
+      ]
+    },
+    "PathMap": {
+      "description": "Rewrites a path prefix, e.g. arr container paths to server paths.",
+      "type": "object",
+      "properties": {
+        "from": {
+          "type": "string"
+        },
+        "to": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "from",
+        "to"
+      ]
+    },
+    "ProfileDoc": {
+      "description": "Profile as written in config: any subset of Profile fields plus an optional parent.",
+      "type": "object",
+      "properties": {
+        "audio": {
+          "$ref": "#/$defs/AudioRules",
+          "default": {
+            "drop": [],
+            "keep": [
+              "*"
+            ],
+            "keep_untagged": true,
+            "require_original": true
+          }
+        },
+        "dolby_vision": {
+          "$ref": "#/$defs/DolbyVisionPolicy",
+          "default": "skip"
+        },
+        "inherits": {
+          "description": "Name of the profile to inherit unset fields from.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "keep_attachments": {
+          "description": "Keep attachment streams (fonts for styled subtitles).",
+          "type": "boolean",
+          "default": true
+        },
+        "keep_data_streams": {
+          "description": "Keep data streams such as GoPro telemetry. Only carried into .mov outputs; other containers\ncannot take them as a copy. Chapter and timecode tracks are always rebuilt by the muxer.",
+          "type": "boolean",
+          "default": true
+        },
+        "output_extension": {
+          "description": "Output file extension without dot, e.g. \"mkv\". null keeps the source extension.",
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "subtitles": {
+          "$ref": "#/$defs/SubtitleRules",
+          "default": {
+            "drop": [],
+            "keep": [
+              "*"
+            ],
+            "keep_forced": true,
+            "keep_untagged": true
+          }
+        },
+        "video": {
+          "$ref": "#/$defs/VideoRules",
+          "default": {
+            "allow_software": false,
+            "enabled": false,
+            "encode_interlaced": false,
+            "filter": null,
+            "hdr": "skip",
+            "min_bitrate_kbps": null,
+            "min_gb_per_hour": null,
+            "min_savings_percent": 10.0,
+            "min_size_mb": null,
+            "skip_codecs": [
+              "hevc",
+              "av1"
+            ],
+            "targets": [
+              "hevc"
+            ]
+          }
+        }
+      }
+    },
+    "ScanConfig": {
+      "type": "object",
+      "properties": {
+        "exclude": {
+          "description": "Skip paths containing any of these substrings (case-insensitive). Setting this replaces\nthe default list.",
+          "type": "array",
+          "default": [
+            "@eaDir",
+            "#recycle"
+          ],
+          "items": {
+            "type": "string"
+          }
+        },
+        "extensions": {
+          "description": "File extensions to consider, without dot.",
+          "type": "array",
+          "default": [
+            "mkv",
+            "mp4",
+            "m4v",
+            "mov",
+            "avi",
+            "ts",
+            "m2ts",
+            "webm"
+          ],
+          "items": {
+            "type": "string"
+          }
+        },
+        "interval_minutes": {
+          "description": "Minutes between scheduled scans. 0 disables scheduled scans.",
+          "type": "integer",
+          "format": "uint64",
+          "default": 360,
+          "minimum": 0
+        },
+        "min_file_age_secs": {
+          "description": "Ignore files modified more recently than this (still being written or imported).",
+          "type": "integer",
+          "format": "uint64",
+          "default": 600,
+          "minimum": 0
+        },
+        "on_start": {
+          "description": "Whether to scan when the server starts.",
+          "$ref": "#/$defs/ScanOnStart",
+          "default": "first_run"
+        },
+        "probe_concurrency": {
+          "description": "Files probed in parallel during a scan.",
+          "type": "integer",
+          "format": "uint",
+          "default": 4,
+          "minimum": 0
+        },
+        "skip_hidden": {
+          "description": "Skip files and folders whose name starts with \".\" (macOS \"._\" files, .Trash-1000, .recycle).",
+          "type": "boolean",
+          "default": true
+        }
+      },
+      "additionalProperties": false
+    },
+    "ScanOnStart": {
+      "oneOf": [
+        {
+          "description": "Never scan at startup.",
+          "type": "string",
+          "const": "never"
+        },
+        {
+          "description": "Scan at startup until one full scan of every library has finished.",
+          "type": "string",
+          "const": "first_run"
+        },
+        {
+          "description": "Scan at every startup.",
+          "type": "string",
+          "const": "always"
+        }
+      ]
+    },
+    "ServerConfig": {
+      "type": "object",
+      "properties": {
+        "arrs": {
+          "type": "object",
+          "additionalProperties": {
+            "$ref": "#/$defs/ArrConfig"
+          },
+          "default": {}
+        },
+        "data_dir": {
+          "description": "Holds the SQLite database and default staging/trash folders.",
+          "type": "string",
+          "default": "./data"
+        },
+        "encoders": {
+          "description": "Encoder name -> override of the built-in definition.",
+          "type": "object",
+          "additionalProperties": {
+            "$ref": "#/$defs/EncoderOverride"
+          },
+          "default": {}
+        },
+        "ffprobe_path": {
+          "type": "string",
+          "default": "ffprobe"
+        },
+        "jellyfin": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/JellyfinConfig"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "languages": {
+          "description": "Language name -> codes. Replaces the built-in codes for that name.",
+          "type": "object",
+          "additionalProperties": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "default": {}
+        },
+        "lease_secs": {
+          "description": "Seconds a job stays claimed without a heartbeat before it is requeued.",
+          "type": "integer",
+          "format": "uint64",
+          "default": 120,
+          "minimum": 0
+        },
+        "libraries": {
+          "type": "array",
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/LibraryConfig"
+          }
+        },
+        "listen": {
+          "type": "string",
+          "default": "0.0.0.0:8790"
+        },
+        "max_attempts": {
+          "type": "integer",
+          "format": "uint32",
+          "default": 3,
+          "minimum": 0
+        },
+        "processed_tag": {
+          "description": "Metadata tag written into processed files to prevent re-encoding loops.",
+          "type": "string",
+          "default": "AURARR"
+        },
+        "profiles": {
+          "type": "object",
+          "additionalProperties": {
+            "$ref": "#/$defs/ProfileDoc"
+          },
+          "default": {}
+        },
+        "retention_days": {
+          "description": "Days to keep replaced originals in trash. 0 deletes them right after a successful swap.",
+          "type": "integer",
+          "format": "uint32",
+          "default": 7,
+          "minimum": 0
+        },
+        "scan": {
+          "$ref": "#/$defs/ScanConfig",
+          "default": {
+            "exclude": [
+              "@eaDir",
+              "#recycle"
+            ],
+            "extensions": [
+              "mkv",
+              "mp4",
+              "m4v",
+              "mov",
+              "avi",
+              "ts",
+              "m2ts",
+              "webm"
+            ],
+            "interval_minutes": 360,
+            "min_file_age_secs": 600,
+            "on_start": "first_run",
+            "probe_concurrency": 4,
+            "skip_hidden": true
+          }
+        },
+        "staging_dir": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "token": {
+          "description": "Shared secret workers and webhooks must present.",
+          "type": "string"
+        },
+        "trash_dir": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "verify": {
+          "$ref": "#/$defs/VerifyConfig",
+          "default": {
+            "duration_tolerance_percent": 0.5,
+            "duration_tolerance_secs": 1.0
+          }
+        },
+        "webhooks_enabled": {
+          "type": "boolean",
+          "default": true
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "token"
+      ]
+    },
+    "SubtitleRules": {
+      "description": "Rules for subtitle tracks.",
+      "type": "object",
+      "properties": {
+        "drop": {
+          "description": "Languages to always drop, applied after `keep`.",
+          "type": "array",
+          "default": [],
+          "items": {
+            "type": "string"
+          }
+        },
+        "keep": {
+          "description": "Languages to keep. Same tokens as audio. An empty list drops all subtitles (except forced, if kept).\nIf \"original\" is listed and the original language is unknown, subtitles are untouched.",
+          "type": "array",
+          "default": [
+            "*"
+          ],
+          "items": {
+            "type": "string"
+          }
+        },
+        "keep_forced": {
+          "description": "Keep forced subtitles regardless of language lists.",
+          "type": "boolean",
+          "default": true
+        },
+        "keep_untagged": {
+          "description": "Keep subtitles with no language tag (or \"und\").",
+          "type": "boolean",
+          "default": true
+        }
+      },
+      "additionalProperties": false
+    },
+    "Transport": {
+      "oneOf": [
+        {
+          "description": "Download the source and upload the result over HTTP.",
+          "type": "string",
+          "const": "http"
+        },
+        {
+          "description": "Read the source and write the result through paths this worker can see (with path_map).",
+          "type": "string",
+          "const": "direct"
+        }
+      ]
+    },
+    "VerifyConfig": {
+      "description": "Output checks before a file is replaced.",
+      "type": "object",
+      "properties": {
+        "duration_tolerance_percent": {
+          "description": "Allowed duration difference as a percentage of the source. The larger tolerance wins.",
+          "type": "number",
+          "format": "double",
+          "default": 0.5
+        },
+        "duration_tolerance_secs": {
+          "description": "Allowed duration difference in seconds.",
+          "type": "number",
+          "format": "double",
+          "default": 1.0
+        }
+      },
+      "additionalProperties": false
+    },
+    "VideoRules": {
+      "description": "Rules for re-encoding video.",
+      "type": "object",
+      "properties": {
+        "allow_software": {
+          "description": "Allow software encoders (libx265, libsvtav1, ...) when a worker has no hardware encoder.",
+          "type": "boolean",
+          "default": false
+        },
+        "enabled": {
+          "description": "Enable video re-encoding.",
+          "type": "boolean",
+          "default": false
+        },
+        "encode_interlaced": {
+          "description": "Re-encode interlaced sources. Off by default; add a deinterlace `filter` if enabled.",
+          "type": "boolean",
+          "default": false
+        },
+        "filter": {
+          "description": "Optional ffmpeg video filter, e.g. \"scale=-2:'min(1080,ih)'\".",
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "hdr": {
+          "$ref": "#/$defs/HdrPolicy",
+          "default": "skip"
+        },
+        "min_bitrate_kbps": {
+          "description": "Encode when the overall bitrate exceeds this (kbps).",
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint64",
+          "default": null,
+          "minimum": 0
+        },
+        "min_gb_per_hour": {
+          "description": "Encode when size per hour of runtime exceeds this (GB).",
+          "type": [
+            "number",
+            "null"
+          ],
+          "format": "double",
+          "default": null
+        },
+        "min_savings_percent": {
+          "description": "Reject the output unless it is at least this many percent smaller than the source.",
+          "type": "number",
+          "format": "double",
+          "default": 10.0
+        },
+        "min_size_mb": {
+          "description": "Encode when the file size exceeds this (MB).",
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint64",
+          "default": null,
+          "minimum": 0
+        },
+        "skip_codecs": {
+          "description": "Source codecs (ffprobe names) that are never re-encoded.",
+          "type": "array",
+          "default": [
+            "hevc",
+            "av1"
+          ],
+          "items": {
+            "type": "string"
+          }
+        },
+        "targets": {
+          "description": "Target codecs in preference order. A worker uses the first one it can encode.",
+          "type": "array",
+          "default": [
+            "hevc"
+          ],
+          "items": {
+            "$ref": "#/$defs/Codec"
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "WorkerConfig": {
+      "type": "object",
+      "properties": {
+        "accepts": {
+          "type": "array",
+          "default": [
+            "remux",
+            "encode"
+          ],
+          "items": {
+            "$ref": "#/$defs/JobKind"
+          }
+        },
+        "encoders": {
+          "description": "Encoders to use, in preference order. Omit or null to auto-detect. Each is test-encoded at startup.",
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "type": "string"
+          }
+        },
+        "ffmpeg_path": {
+          "type": "string",
+          "default": "ffmpeg"
+        },
+        "max_jobs": {
+          "description": "Jobs processed in parallel.",
+          "type": "integer",
+          "format": "uint",
+          "default": 1,
+          "minimum": 0
+        },
+        "name": {
+          "description": "Name shown in job listings. Defaults to the machine hostname.",
+          "type": "string",
+          "default": "Shauns-MacBook-Pro-2.local"
+        },
+        "path_map": {
+          "description": "Maps server paths to paths on this worker (direct transport only).",
+          "type": "array",
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/PathMap"
+          }
+        },
+        "poll_secs": {
+          "description": "Seconds between polls when no job is available.",
+          "type": "integer",
+          "format": "uint64",
+          "default": 15,
+          "minimum": 0
+        },
+        "scratch_dir": {
+          "description": "Temporary space for downloads and encodes (http transport). Default: `aurarr` in the OS temp dir.",
+          "type": "string"
+        },
+        "server_url": {
+          "description": "e.g. \"http://192.168.1.10:8790\".",
+          "type": "string"
+        },
+        "token": {
+          "type": "string"
+        },
+        "transfer_idle_secs": {
+          "description": "Abort a download or upload that moves no data for this many seconds.",
+          "type": "integer",
+          "format": "uint64",
+          "default": 300,
+          "minimum": 0
+        },
+        "transport": {
+          "$ref": "#/$defs/Transport",
+          "default": "http"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "server_url",
+        "token"
+      ]
+    }
+  }
+}
