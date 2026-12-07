@@ -1,0 +1,29 @@
+# Server role. Workers (Windows, Mac) run the native binary; see README.
+#   cp .env.example .env && mkdir -p config && cp examples/server.json config/config.json
+#   docker compose up -d --build
+services:
+  aurarr:
+    build: .
+    image: aurarr:local
+    container_name: aurarr
+    restart: unless-stopped
+    # Same user that owns the media, so replaced files keep their owner.
+    user: "${PUID:-1000}:${PGID:-1000}"
+    ports:
+      - "${PORT:-8790}:8790"
+    volumes:
+      # config.json, plus the SQLite database (data_dir "/config/data").
+      - ./config:/config
+      # One mount for all media. staging_dir and trash_dir live under it, so a replacement is
+      # a rename and the kept original a hard link. Separate mounts force full copies.
+      - ${DATA_ROOT:-/srv/data}:/data
+    # Lets an in-flight file replacement finish on `docker compose down`.
+    stop_grace_period: 60s
+    # Uncomment to reach Radarr/Sonarr/Jellyfin by container name when they run in another
+    # compose project; set ARR_NETWORK to that project's network (`docker network ls`).
+    # networks: [arr]
+
+# networks:
+#   arr:
+#     external: true
+#     name: ${ARR_NETWORK:-arr_default}
