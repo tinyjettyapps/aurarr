@@ -1,0 +1,52 @@
+# A complete stack on one host: Radarr, Sonarr, Jellyfin and the aurarr server sharing one
+# /data mount (media under /data/media, downloads under /data/downloads).
+# Every container sees the same paths, so no path_map is needed anywhere.
+#
+#   cd examples/docker && cp ../../.env.example .env
+#   mkdir -p config && cp ../server.json config/config.json
+#   In config.json, set the arr/Jellyfin URLs to http://radarr:7878, http://sonarr:8989,
+#   http://jellyfin:8096 and fill in the API keys once those apps are set up.
+#   docker compose -f compose-arr-stack.yaml up -d --build
+x-common: &common
+  restart: unless-stopped
+  environment:
+    PUID: ${PUID:-1000}
+    PGID: ${PGID:-1000}
+    TZ: ${TZ:-Etc/UTC}
+
+services:
+  radarr:
+    <<: *common
+    image: lscr.io/linuxserver/radarr:latest
+    ports: ["7878:7878"]
+    volumes:
+      - ./radarr:/config
+      - ${DATA_ROOT:-/srv/data}:/data
+
+  sonarr:
+    <<: *common
+    image: lscr.io/linuxserver/sonarr:latest
+    ports: ["8989:8989"]
+    volumes:
+      - ./sonarr:/config
+      - ${DATA_ROOT:-/srv/data}:/data
+
+  jellyfin:
+    <<: *common
+    image: lscr.io/linuxserver/jellyfin:latest
+    ports: ["8096:8096"]
+    volumes:
+      - ./jellyfin:/config
+      - ${DATA_ROOT:-/srv/data}/media:/data/media
+
+  aurarr:
+    build: ../..
+    image: aurarr:local
+    restart: unless-stopped
+    user: "${PUID:-1000}:${PGID:-1000}"
+    ports: ["${PORT:-8790}:8790"]
+    volumes:
+      - ./config:/config
+      - ${DATA_ROOT:-/srv/data}:/data
+    stop_grace_period: 60s
+    depends_on: [radarr, sonarr]

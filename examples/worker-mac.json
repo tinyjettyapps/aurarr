@@ -1,0 +1,16 @@
+{
+  "$schema": "../config.schema.json",
+  "log_level": "info",
+  "worker": {
+    "name": "macbook",
+    "server_url": "http://192.168.1.10:8790",
+    "token": "change-me-to-a-long-random-string",
+    "accepts": ["remux", "encode"],
+    "max_jobs": 1,
+    "encoders": ["hevc_videotoolbox"],
+    "transport": "http",
+    "ffmpeg_path": "/opt/homebrew/bin/ffmpeg",
+    "poll_secs": 15,
+    "transfer_idle_secs": 300
+  }
+}

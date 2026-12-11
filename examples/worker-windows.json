@@ -1,0 +1,17 @@
+{
+  "$schema": "../config.schema.json",
+  "log_level": "info",
+  "worker": {
+    "name": "gaming-pc",
+    "server_url": "http://192.168.1.10:8790",
+    "token": "change-me-to-a-long-random-string",
+    "accepts": ["remux", "encode"],
+    "max_jobs": 1,
+    "encoders": null,
+    "transport": "http",
+    "scratch_dir": "D:\\aurarr\\scratch",
+    "ffmpeg_path": "C:\\ffmpeg\\bin\\ffmpeg.exe",
+    "poll_secs": 15,
+    "transfer_idle_secs": 300
+  }
+}

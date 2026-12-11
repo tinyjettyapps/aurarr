@@ -1,0 +1,19 @@
+{
+  "$schema": "../config.schema.json",
+  "server": {
+    "token": "change-me-to-a-long-random-string",
+    "data_dir": "/config/data",
+    "staging_dir": "/data/media/.aurarr/staging",
+    "trash_dir": "/data/media/.aurarr/trash",
+    "arrs": {
+      "radarr": { "kind": "radarr", "url": "http://192.168.1.10:7878", "api_key": "RADARR_API_KEY" }
+    },
+    "profiles": {
+      "default": {
+        "audio": { "keep": ["original"] },
+        "subtitles": { "keep": ["original", "English"] }
+      }
+    },
+    "libraries": [{ "name": "movies", "path": "/data/media/movies", "arr": "radarr" }]
+  }
+}

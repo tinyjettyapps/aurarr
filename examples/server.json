@@ -1,0 +1,59 @@
+{
+  "$schema": "../config.schema.json",
+  "log_level": "info",
+  "server": {
+    "listen": "0.0.0.0:8790",
+    "token": "change-me-to-a-long-random-string",
+    "data_dir": "/config/data",
+    "staging_dir": "/data/media/.aurarr/staging",
+    "trash_dir": "/data/media/.aurarr/trash",
+    "retention_days": 7,
+    "scan": {
+      "interval_minutes": 360,
+      "on_start": "first_run",
+      "min_file_age_secs": 600,
+      "extensions": ["mkv", "mp4", "m4v", "mov", "avi", "ts", "m2ts", "webm"],
+      "exclude": ["@eaDir", "#recycle", "/extras/", "/featurettes/", "/sample/", "-sample."],
+      "skip_hidden": true,
+      "probe_concurrency": 4
+    },
+    "webhooks_enabled": true,
+    "arrs": {
+      "radarr": { "kind": "radarr", "url": "http://192.168.1.10:7878", "api_key": "RADARR_API_KEY" },
+      "sonarr": { "kind": "sonarr", "url": "http://192.168.1.10:8989", "api_key": "SONARR_API_KEY" }
+    },
+    "jellyfin": { "url": "http://192.168.1.10:8096", "api_key": "JELLYFIN_API_KEY" },
+    "profiles": {
+      "default": {
+        "audio": { "keep": ["original"], "keep_untagged": true, "require_original": true },
+        "subtitles": { "keep": ["original", "English"], "keep_untagged": true, "keep_forced": true },
+        "video": {
+          "enabled": true,
+          "targets": ["hevc"],
+          "skip_codecs": ["hevc", "av1"],
+          "min_gb_per_hour": 4.0,
+          "min_savings_percent": 15,
+          "allow_software": false,
+          "hdr": "skip"
+        },
+        "dolby_vision": "skip"
+      },
+      "anime": {
+        "inherits": "default",
+        "audio": { "keep": ["original", "English"] },
+        "video": { "targets": ["av1", "hevc"] }
+      },
+      "cleanup-only": {
+        "inherits": "default",
+        "video": { "enabled": false },
+        "dolby_vision": "remux_only"
+      }
+    },
+    "libraries": [
+      { "name": "movies", "path": "/data/media/movies", "profile": "default", "arr": "radarr" },
+      { "name": "movies-4k", "path": "/data/media/movies-4k", "profile": "cleanup-only", "arr": "radarr" },
+      { "name": "tv", "path": "/data/media/tv", "profile": "default", "arr": "sonarr" },
+      { "name": "anime", "path": "/data/media/anime", "profile": "anime", "arr": "sonarr" }
+    ]
+  }
+}

@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  Runs the worker at login and restarts it if it exits.
+  Replace YOU with your macOS user name, then:
+    cp com.aurarr.worker.plist ~/Library/LaunchAgents/
+    launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.aurarr.worker.plist
+  Stop:  launchctl bootout gui/$(id -u)/com.aurarr.worker
+  Logs:  tail -f ~/Library/Logs/aurarr-worker.log
+-->
+<plist version="1.0">
+<dict>
+  <key>Label</key>
+  <string>com.aurarr.worker</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>/usr/local/bin/aurarr</string>
+    <string>run</string>
+    <string>-c</string>
+    <string>/Users/YOU/.config/aurarr/worker.json</string>
+  </array>
+  <key>RunAtLoad</key>
+  <true/>
+  <key>KeepAlive</key>
+  <true/>
+  <key>ThrottleInterval</key>
+  <integer>30</integer>
+  <key>ProcessType</key>
+  <string>Background</string>
+  <key>StandardOutPath</key>
+  <string>/Users/YOU/Library/Logs/aurarr-worker.log</string>
+  <key>StandardErrorPath</key>
+  <string>/Users/YOU/Library/Logs/aurarr-worker.log</string>
+</dict>
+</plist>

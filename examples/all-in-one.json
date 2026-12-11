@@ -1,0 +1,28 @@
+{
+  "$schema": "../config.schema.json",
+  "log_level": "info",
+  "server": {
+    "listen": "0.0.0.0:8790",
+    "token": "change-me-to-a-long-random-string",
+    "data_dir": "/var/lib/aurarr",
+    "staging_dir": "/mnt/media/.aurarr/staging",
+    "trash_dir": "/mnt/media/.aurarr/trash",
+    "arrs": {
+      "radarr": { "kind": "radarr", "url": "http://localhost:7878", "api_key": "RADARR_API_KEY" }
+    },
+    "profiles": {
+      "default": {
+        "audio": { "keep": ["original"] },
+        "subtitles": { "keep": ["original", "English"] },
+        "video": { "enabled": true, "targets": ["hevc"], "min_gb_per_hour": 4.0 }
+      }
+    },
+    "libraries": [{ "name": "movies", "path": "/mnt/media/movies", "arr": "radarr" }]
+  },
+  "worker": {
+    "name": "media-box",
+    "server_url": "http://127.0.0.1:8790",
+    "token": "change-me-to-a-long-random-string",
+    "transport": "direct"
+  }
+}
