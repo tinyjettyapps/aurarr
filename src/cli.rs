@@ -1,4 +1,4 @@
-//! One-shot CLI commands: plan, encoders, scan, jobs.
+//! One-shot CLI commands: plan, encoders, scan, jobs, stats.
 use std::path::Path;
 
 use anyhow::{Context, Result, bail};
@@ -117,6 +117,43 @@ pub async fn scan(config: &Path, req: ScanRequest) -> Result<()> {
     for e in entries {
         println!("{:<12} {}", e.outcome, e.path);
         e.details.iter().for_each(|d| println!("{:<12}   {d}", ""));
+    }
+    Ok(())
+}
+
+fn gb(bytes: u64) -> String {
+    format!("{:.2} GB", bytes as f64 / 1e9)
+}
+
+/// Saved bytes and percent; negative when the output grew.
+fn saved(source: u64, output: u64) -> String {
+    let diff = source as i64 - output as i64;
+    let pct = if source == 0 { 0.0 } else { diff as f64 * 100.0 / source as f64 };
+    format!("{:>10} {pct:>5.1}%", format!("{:.2} GB", diff as f64 / 1e9))
+}
+
+/// Space saved by finished jobs, per library and kind, plus the `recent` newest jobs.
+pub async fn stats(config: &Path, recent: u32) -> Result<()> {
+    let view = client(config)?.stats(recent).await?;
+    if view.groups.is_empty() {
+        println!("no finished jobs yet");
+        return Ok(());
+    }
+    println!("{:<14} {:<7} {:>5} {:>11} {:>11} {:>17}", "library", "kind", "jobs", "before", "after", "saved");
+    let (mut jobs, mut src, mut out) = (0, 0, 0);
+    for g in &view.groups {
+        let kind = format!("{:?}", g.kind).to_lowercase();
+        println!("{:<14} {:<7} {:>5} {:>11} {:>11} {}", g.library, kind, g.jobs, gb(g.source_bytes), gb(g.output_bytes), saved(g.source_bytes, g.output_bytes));
+        (jobs, src, out) = (jobs + g.jobs, src + g.source_bytes, out + g.output_bytes);
+    }
+    println!("{:<14} {:<7} {:>5} {:>11} {:>11} {}", "total", "", jobs, gb(src), gb(out), saved(src, out));
+    if !view.recent.is_empty() {
+        println!();
+        println!("{:<6} {:<7} {:>11} {:>11} {:>17}  path", "id", "kind", "before", "after", "saved");
+    }
+    for j in &view.recent {
+        let kind = format!("{:?}", j.kind).to_lowercase();
+        println!("{:<6} {:<7} {:>11} {:>11} {}  {}", j.id, kind, gb(j.source_bytes), gb(j.output_bytes), saved(j.source_bytes, j.output_bytes), j.path);
     }
     Ok(())
 }

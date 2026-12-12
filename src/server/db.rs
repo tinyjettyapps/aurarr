@@ -113,9 +113,16 @@ impl Db {
         let conn = Connection::open(path).with_context(|| format!("opening {}", path.display()))?;
         conn.execute_batch("PRAGMA journal_mode=WAL; PRAGMA busy_timeout=5000;")?;
         conn.execute_batch(SCHEMA)?;
-        let has_target: i64 = conn.query_row("SELECT COUNT(*) FROM pragma_table_info('jobs') WHERE name='target'", [], |r| r.get(0))?;
-        if has_target == 0 {
+        if !has_column(&conn, "target")? {
             conn.execute_batch("ALTER TABLE jobs ADD COLUMN target TEXT")?;
+        }
+        if !has_column(&conn, "output_size")? {
+            // Jobs finished before the column existed take the size recorded for their output file.
+            conn.execute_batch(
+                "ALTER TABLE jobs ADD COLUMN output_size INTEGER;
+                 UPDATE jobs SET output_size = (SELECT size FROM files WHERE files.path = COALESCE(jobs.target, jobs.path))
+                 WHERE status = 'done';",
+            )?;
         }
         conn.execute_batch(INDEXES)?;
         Ok(Self { conn: Mutex::new(conn) })
@@ -249,6 +256,18 @@ impl Db {
             )
             .map(|n| n == 1)
         })
+    }
+}
+
+fn has_column(conn: &Connection, name: &str) -> rusqlite::Result<bool> {
+    conn.query_row("SELECT COUNT(*) FROM pragma_table_info('jobs') WHERE name=?1", [name], |r| r.get::<_, i64>(0))
+        .map(|n| n > 0)
+}
+
+pub fn parse_kind(s: &str) -> JobKind {
+    match s {
+        "encode" => JobKind::Encode,
+        _ => JobKind::Remux,
     }
 }
 

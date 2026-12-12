@@ -142,9 +142,10 @@ aurarr plan /path/file.mkv -c config.json [--profile anime] [--original-lang Jap
                                               # show streams and what would happen; changes nothing
 aurarr scan -c config.json [--path DIR] [--dry-run] [--force]
 aurarr jobs -c config.json [--status running] [--limit 50]
+aurarr stats -c config.json [--jobs 20]    # space saved per library and kind; --jobs lists recent jobs
 ```
 
-`scan` and `jobs` talk to the running server: the local one if the config has `server`, otherwise the worker's `server_url`. In Docker, prefix them with `docker compose exec aurarr` and use `-c /config/config.json`.
+`scan`, `jobs` and `stats` talk to the running server: the local one if the config has `server`, otherwise the worker's `server_url`. In Docker, prefix them with `docker compose exec aurarr` and use `-c /config/config.json`.
 
 ## Triggers
 

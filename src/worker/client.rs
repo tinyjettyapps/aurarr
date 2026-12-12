@@ -12,7 +12,7 @@ use serde::de::DeserializeOwned;
 use tokio::io::AsyncWriteExt;
 use tokio_util::io::ReaderStream;
 
-use crate::protocol::{Assignment, ClaimRequest, Complete, Fail, Heartbeat, HeartbeatReply, JobView, ScanEntry, ScanRequest};
+use crate::protocol::{Assignment, ClaimRequest, Complete, Fail, Heartbeat, HeartbeatReply, JobView, ScanEntry, ScanRequest, StatsView};
 
 #[derive(Debug, Clone)]
 pub struct ServerClient {
@@ -151,6 +151,11 @@ impl ServerClient {
             q.push(("status", s.to_string()));
         }
         let resp = self.req(reqwest::Method::GET, "jobs").query(&q).timeout(Duration::from_secs(30)).send().await?;
+        Ok(ok(resp).await?.json().await?)
+    }
+
+    pub async fn stats(&self, recent: u32) -> Result<StatsView> {
+        let resp = self.req(reqwest::Method::GET, "stats").query(&[("recent", recent)]).timeout(Duration::from_secs(30)).send().await?;
         Ok(ok(resp).await?.json().await?)
     }
 }

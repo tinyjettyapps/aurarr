@@ -2,8 +2,7 @@
 use anyhow::Result;
 use rusqlite::{OptionalExtension, params};
 
-use super::db::{Db, Fingerprint, JOB_COLS, JobRow, now, row_to_job};
-use crate::config::worker::JobKind;
+use super::db::{Db, Fingerprint, JOB_COLS, JobRow, now, parse_kind, row_to_job};
 use crate::media::encoders::ResolvedEncoder;
 use crate::protocol::JobView;
 
@@ -58,7 +57,7 @@ impl Db {
                     id: r.get(0)?,
                     path: r.get(1)?,
                     library: r.get(2)?,
-                    kind: if kind == "encode" { JobKind::Encode } else { JobKind::Remux },
+                    kind: parse_kind(&kind),
                     status: r.get(4)?,
                     worker: r.get(5)?,
                     encoder: enc.and_then(|e| serde_json::from_str::<ResolvedEncoder>(&e).ok()).map(|e| e.name),

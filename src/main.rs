@@ -82,6 +82,14 @@ enum Cmd {
         #[arg(long, default_value_t = 50)]
         limit: u32,
     },
+    /// Show space saved by finished jobs.
+    Stats {
+        #[arg(short, long, default_value = "config.json")]
+        config: PathBuf,
+        /// Also list this many recently finished jobs.
+        #[arg(long, default_value_t = 0)]
+        jobs: u32,
+    },
 }
 
 fn init_logging(level: &str) {
@@ -154,5 +162,6 @@ async fn main() -> Result<()> {
         }
         Cmd::Scan { config, path, dry_run, force } => cli::scan(&config, ScanRequest { path, dry_run, force }).await,
         Cmd::Jobs { config, status, limit } => cli::jobs(&config, status, limit).await,
+        Cmd::Stats { config, jobs } => cli::stats(&config, jobs).await,
     }
 }

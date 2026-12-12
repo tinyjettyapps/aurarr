@@ -161,6 +161,7 @@ async fn complete(s: &Shared, job: &JobRow, lib: &LibraryConfig, paths: &SwapPat
     let final_str = paths.final_path.to_string_lossy().into_owned();
     if let Ok(fp) = Fingerprint::of(&paths.final_path) {
         s.db.record_file(&final_str, fp, "done", None)?;
+        s.db.set_output_size(job.id, fp.size)?;
     }
     s.db.set_trash(job.id, Some(&paths.trash_dir.to_string_lossy()))?;
     s.db.set_status(job.id, None, "done", None)?;

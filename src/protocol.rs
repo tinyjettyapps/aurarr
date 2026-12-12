@@ -72,6 +72,34 @@ pub struct ScanEntry {
     pub details: Vec<String>,
 }
 
+/// Space saved by finished jobs, per library and job kind.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct StatsGroup {
+    pub library: String,
+    pub kind: JobKind,
+    pub jobs: u64,
+    pub source_bytes: u64,
+    pub output_bytes: u64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct StatsJob {
+    pub id: i64,
+    pub path: String,
+    pub library: String,
+    pub kind: JobKind,
+    pub source_bytes: u64,
+    pub output_bytes: u64,
+    pub finished_at: i64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct StatsView {
+    pub groups: Vec<StatsGroup>,
+    /// Most recently finished jobs, newest first.
+    pub recent: Vec<StatsJob>,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct JobView {
     pub id: i64,

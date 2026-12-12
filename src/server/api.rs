@@ -8,7 +8,7 @@ use axum::{Json, Router};
 use serde::Deserialize;
 
 use super::{Shared, scanner, webhook, worker_api};
-use crate::protocol::{JobView, ScanEntry, ScanRequest};
+use crate::protocol::{JobView, ScanEntry, ScanRequest, StatsView};
 
 /// An error with an HTTP status. Internal errors become 500.
 pub struct ApiError(pub StatusCode, pub String);
@@ -38,6 +38,7 @@ pub fn router(state: Shared) -> Router {
         .route("/jobs/{id}/complete", post(worker_api::complete))
         .route("/jobs/{id}/fail", post(worker_api::fail))
         .route("/scan", post(scan))
+        .route("/stats", get(stats))
         .route_layer(middleware::from_fn_with_state(state.clone(), auth));
     Router::new()
         .nest("/api", api)
@@ -79,4 +80,14 @@ struct JobsQuery {
 
 async fn jobs(State(state): State<Shared>, Query(q): Query<JobsQuery>) -> ApiResult<Json<Vec<JobView>>> {
     Ok(Json(state.db.list_jobs(q.status.as_deref(), q.limit.unwrap_or(50))?))
+}
+
+#[derive(Deserialize)]
+struct StatsQuery {
+    /// How many recently finished jobs to list.
+    recent: Option<u32>,
+}
+
+async fn stats(State(state): State<Shared>, Query(q): Query<StatsQuery>) -> ApiResult<Json<StatsView>> {
+    Ok(Json(state.db.stats(q.recent.unwrap_or(0))?))
 }

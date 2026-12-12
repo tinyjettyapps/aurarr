@@ -1,6 +1,7 @@
 pub mod api;
 pub mod db;
 pub mod db_maint;
+pub mod db_stats;
 pub mod finalize;
 mod fs_check;
 pub mod janitor;
