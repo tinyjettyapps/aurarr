@@ -49,6 +49,8 @@ pub async fn scan(state: &Shared, req: &ScanRequest) -> Result<Vec<ScanEntry>> {
             .await;
         out.extend(entries);
     }
+    // Deferred files (e.g. arr unreachable) were not planned, so the startup scan must run again.
+    every_root &= out.iter().all(|e| e.outcome != "deferred");
     if every_root && let Err(e) = state.db.set_meta(INITIAL_SCAN_KEY, &now().to_string()) {
         tracing::error!("database: {e:#}");
     }
