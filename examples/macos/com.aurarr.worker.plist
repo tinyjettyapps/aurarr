@@ -19,6 +19,13 @@
     <string>-c</string>
     <string>/Users/YOU/.config/aurarr/worker.json</string>
   </array>
+  <!-- Optional: keep the token out of worker.json. Overrides its `token`.
+  <key>EnvironmentVariables</key>
+  <dict>
+    <key>AURARR_TOKEN</key>
+    <string>YOUR_TOKEN</string>
+  </dict>
+  -->
   <key>RunAtLoad</key>
   <true/>
   <key>KeepAlive</key>

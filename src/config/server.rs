@@ -150,7 +150,8 @@ pub struct LibraryConfig {
 pub struct ServerConfig {
     #[serde(default = "default_listen")]
     pub listen: String,
-    /// Shared secret workers and webhooks must present.
+    /// Shared secret workers and webhooks must present. Required unless AURARR_TOKEN is set, which overrides it.
+    #[serde(default)]
     pub token: String,
     /// Holds the SQLite database and default staging/trash folders.
     #[serde(default = "default_data_dir")]

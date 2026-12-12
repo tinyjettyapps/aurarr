@@ -45,6 +45,8 @@ services:
     restart: unless-stopped
     user: "${PUID:-1000}:${PGID:-1000}"
     ports: ["${PORT:-8790}:8790"]
+    environment:
+      - AURARR_TOKEN=${AURARR_TOKEN:-}
     volumes:
       - ./config:/config
       - ${DATA_ROOT:-/srv/data}:/data

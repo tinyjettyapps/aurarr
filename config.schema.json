@@ -609,8 +609,9 @@
           ]
         },
         "token": {
-          "description": "Shared secret workers and webhooks must present.",
-          "type": "string"
+          "description": "Shared secret workers and webhooks must present. Required unless AURARR_TOKEN is set, which overrides it.",
+          "type": "string",
+          "default": ""
         },
         "trash_dir": {
           "type": [
@@ -630,10 +631,7 @@
           "default": true
         }
       },
-      "additionalProperties": false,
-      "required": [
-        "token"
-      ]
+      "additionalProperties": false
     },
     "SubtitleRules": {
       "description": "Rules for subtitle tracks.",
@@ -856,7 +854,9 @@
           "type": "string"
         },
         "token": {
-          "type": "string"
+          "description": "The server's token. Required unless AURARR_TOKEN is set, which overrides it.",
+          "type": "string",
+          "default": ""
         },
         "transfer_idle_secs": {
           "description": "Abort a download or upload that moves no data for this many seconds.",
@@ -872,8 +872,7 @@
       },
       "additionalProperties": false,
       "required": [
-        "server_url",
-        "token"
+        "server_url"
       ]
     }
   }

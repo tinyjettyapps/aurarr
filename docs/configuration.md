@@ -6,12 +6,14 @@ Validate with `aurarr check -c config.json`. Add `"$schema": "./config.schema.js
 
 Top level: `log_level` (default `info`; `debug` shows ffmpeg command lines).
 
+The environment variable `AURARR_TOKEN`, when set and not blank, replaces `token` in both `server` and `worker`, so the secret can stay out of the file (Compose `.env`, launchd `EnvironmentVariables`, or a machine-level variable for the Windows SYSTEM task: `setx /M AURARR_TOKEN ...`). The token travels over plain HTTP; put a TLS reverse proxy in front if workers connect over the internet.
+
 ## Server
 
 | Field | Default | Meaning |
 |---|---|---|
 | `listen` | `0.0.0.0:8790` | HTTP listen address. The Docker healthcheck expects port 8790 |
-| `token` | required | Shared secret. Workers and the CLI send it as a bearer token. Generate one with `openssl rand -hex 32` |
+| `token` | required | Shared secret. Workers and the CLI send it as a bearer token. Generate one with `openssl rand -hex 32`. Can be omitted when `AURARR_TOKEN` is set |
 | `data_dir` | `./data` | SQLite database, plus default `staging/` and `trash/` |
 | `staging_dir`, `trash_dir` | under `data_dir` | Put both under the same mount as the media (see [Storage layout](#storage-layout)). Also settable per library |
 | `retention_days` | 7 | Days to keep originals in trash. 0 deletes immediately after a successful replace. Per library override |
@@ -106,7 +108,7 @@ In both lists, a track in the original language is never dropped while `"origina
 |---|---|---|
 | `name` | hostname | Shown in `jobs` |
 | `server_url` | required | e.g. `http://192.168.1.10:8790` |
-| `token` | required | Same as the server's |
+| `token` | required | Same as the server's. Can be omitted when `AURARR_TOKEN` is set |
 | `accepts` | `["remux", "encode"]` | Job kinds this worker takes |
 | `max_jobs` | 1 | Concurrent jobs |
 | `encoders` | auto-detect | Encoder names in preference order. `null` test-encodes every known encoder at startup and keeps those that work |

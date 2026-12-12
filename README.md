@@ -43,7 +43,7 @@ cp examples/server.json config/config.json
 
 Edit `config/config.json`:
 
-- `token`: replace with the output of `openssl rand -hex 32`. Every worker config uses the same value.
+- `token`: replace with the output of `openssl rand -hex 32`. Every worker config uses the same value. To keep it out of the file, delete `token` and set `AURARR_TOKEN` in `.env` instead.
 - `arrs.*.url`, `arrs.*.api_key`: in Radarr/Sonarr, Settings, General, API Key.
 - `jellyfin`: Dashboard, API Keys. Remove the block if you do not use Jellyfin.
 - `libraries`: one entry per media folder, with the arr that manages it.

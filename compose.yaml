@@ -11,6 +11,9 @@ services:
     user: "${PUID:-1000}:${PGID:-1000}"
     ports:
       - "${PORT:-8790}:8790"
+    environment:
+      # Overrides `token` in config.json when set.
+      - AURARR_TOKEN=${AURARR_TOKEN:-}
     volumes:
       # config.json, plus the SQLite database (data_dir "/config/data").
       - ./config:/config

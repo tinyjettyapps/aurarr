@@ -31,6 +31,8 @@ pub struct WorkerConfig {
     pub name: String,
     /// e.g. "http://192.168.1.10:8790".
     pub server_url: String,
+    /// The server's token. Required unless AURARR_TOKEN is set, which overrides it.
+    #[serde(default)]
     pub token: String,
     #[serde(default = "default_accepts")]
     pub accepts: Vec<JobKind>,
