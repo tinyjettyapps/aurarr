@@ -20,6 +20,7 @@ fn stream(index: u32, kind: StreamKind, codec: &str, lang: Option<&str>) -> Stre
         color_space: None,
         dolby_vision: false,
         hdr10_plus: false,
+        duration_secs: None,
     }
 }
 

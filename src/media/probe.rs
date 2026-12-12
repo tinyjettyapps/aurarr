@@ -32,6 +32,9 @@ pub struct StreamInfo {
     pub color_space: Option<String>,
     pub dolby_vision: bool,
     pub hdr10_plus: bool,
+    /// The stream's own length, which can differ from the container's.
+    #[serde(default)]
+    pub duration_secs: Option<f64>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -68,6 +71,22 @@ impl MediaInfo {
 
     pub fn of_kind(&self, kind: StreamKind) -> impl Iterator<Item = &StreamInfo> {
         self.streams.iter().filter(move |s| s.kind == kind)
+    }
+
+    /// How long an output keeping only `keep` should last: the longest kept stream, capped at
+    /// the container's duration. Dropping a track that runs past the video shortens the file.
+    pub fn kept_duration(&self, keep: &[u32]) -> f64 {
+        let longest = self
+            .streams
+            .iter()
+            .filter(|s| keep.contains(&s.index) && s.kind != StreamKind::Attachment)
+            .filter_map(|s| s.duration_secs)
+            .reduce(f64::max);
+        match longest {
+            Some(d) if self.duration_secs > 0.0 => d.min(self.duration_secs),
+            Some(d) => d,
+            None => self.duration_secs,
+        }
     }
 }
 
@@ -154,7 +173,30 @@ fn parse_stream(s: &Value) -> Option<StreamInfo> {
         dolby_vision: has_side_data("DOVI")
             || str_field(s, "codec_tag_string").is_some_and(|t| matches!(t.as_str(), "dvh1" | "dvhe" | "dva1" | "dvav")),
         hdr10_plus: has_side_data("HDR10+") || has_side_data("SMPTE2094-40"),
+        duration_secs: stream_duration(s),
     })
+}
+
+/// Matroska's per-track `DURATION` tag (`DURATION-eng` from older mkvmerge) is preferred:
+/// ffprobe reports the container's duration for some subtitle streams.
+fn stream_duration(s: &Value) -> Option<f64> {
+    let tagged = s
+        .get("tags")
+        .and_then(Value::as_object)
+        .and_then(|m| m.iter().find(|(k, _)| k.to_ascii_uppercase().starts_with("DURATION")))
+        .and_then(|(_, v)| v.as_str())
+        .and_then(parse_hms);
+    tagged.or_else(|| num_field(s, "duration")).filter(|d| *d > 0.0)
+}
+
+/// Parses `HH:MM:SS.fraction`.
+fn parse_hms(v: &str) -> Option<f64> {
+    let mut parts = v.trim().split(':');
+    let (h, m, sec) = (parts.next()?, parts.next()?, parts.next()?);
+    if parts.next().is_some() {
+        return None;
+    }
+    Some(h.parse::<f64>().ok()? * 3600.0 + m.parse::<f64>().ok()? * 60.0 + sec.parse::<f64>().ok()?)
 }
 
 fn str_field(v: &Value, key: &str) -> Option<String> {
