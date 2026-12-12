@@ -9,7 +9,7 @@ use super::swap::{SwapOutcome, SwapPaths, already_swapped, discard, final_path, 
 use crate::config::server::LibraryConfig;
 use crate::config::worker::JobKind;
 use crate::jellyfin::{self, Change};
-use crate::media::plan::{TAG_SKIP_ENCODE, drops_tracks};
+use crate::media::plan::{TAG_SKIP_ENCODE, drops_tracks, only_minor_changes};
 use crate::media::probe::{MediaInfo, probe};
 use crate::media::verify::{Verdict, verify};
 
@@ -75,7 +75,7 @@ async fn finalize(s: &Shared, id: i64) -> Result<()> {
             Ok(())
         }
         Verdict::NotSmaller { source, output: out } => {
-            not_smaller(s, &job, &src_info, source, out)?;
+            not_smaller(s, &job, &lib, &src_info, source, out)?;
             discard(&paths, &output);
             Ok(())
         }
@@ -120,12 +120,18 @@ async fn check(s: &Shared, job: &JobRow, lib: &LibraryConfig, src: &MediaInfo, o
     Ok(verify(src, out, size, &job.plan, encoded, min_savings, &s.rt.cfg.verify))
 }
 
-/// The encode did not save enough. Keep the original; queue a remux if tracks still need dropping.
-fn not_smaller(s: &Shared, job: &JobRow, src: &MediaInfo, source: u64, output: u64) -> Result<()> {
-    let reason = format!("encoded size {output} is not smaller enough than source {source}");
+/// The encode did not save enough. Keep the original; queue a remux if tracks still need
+/// dropping and the drops are worth a job under the profile's `skip_when_only`.
+fn not_smaller(s: &Shared, job: &JobRow, lib: &LibraryConfig, src: &MediaInfo, source: u64, output: u64) -> Result<()> {
+    let skip_when_only = s.rt.profiles.get(&lib.profile).map(|p| p.skip_when_only.as_slice()).unwrap_or_default();
+    let minor = only_minor_changes(&job.plan.keep, src, skip_when_only);
+    let mut reason = format!("encoded size {output} is not smaller enough than source {source}");
+    if let Some(why) = &minor {
+        reason = format!("{reason}; remux not queued: {why}");
+    }
     tracing::info!(id = job.id, "{reason}");
     s.db.set_status(job.id, None, "skipped", Some(&reason))?;
-    if drops_tracks(&job.plan, src) {
+    if minor.is_none() && drops_tracks(&job.plan, src) {
         let mut remux = job.plan.clone();
         remux.kind = JobKind::Remux;
         remux.video = None;

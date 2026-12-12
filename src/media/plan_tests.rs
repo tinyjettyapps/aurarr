@@ -268,3 +268,30 @@ fn require_original_gates_lists_without_original() {
     let p = profile(serde_json::json!({ "audio": { "keep": ["eng"], "require_original": false } }));
     assert!(matches!(run(&sample(), &p, OriginalLanguage::Unknown), Decision::Job(_)));
 }
+
+#[test]
+fn skip_when_only_skips_minor_track_drops() {
+    let subs_only = serde_json::json!({ "subtitles": { "keep": ["eng"] } });
+    assert!(matches!(run(&sample(), &profile(subs_only.clone()), OriginalLanguage::Unknown), Decision::Job(_)));
+    let mut p = subs_only;
+    p["skip_when_only"] = serde_json::json!(["subtitles"]);
+    match run(&sample(), &profile(p), OriginalLanguage::Unknown) {
+        Decision::Skip { reason, transient: false } => assert!(reason.starts_with("only subtitles would change"), "{reason}"),
+        other => panic!("expected skip, got {other:?}"),
+    }
+}
+
+#[test]
+fn skip_when_only_runs_jobs_with_other_changes() {
+    let japanese = || OriginalLanguage::Known("Japanese".into());
+    let mut p = serde_json::json!({
+        "audio": { "keep": ["original"], "keep_untagged": false },
+        "subtitles": { "keep": ["eng"] },
+        "skip_when_only": ["subtitles"]
+    });
+    assert_eq!(job(run(&sample(), &profile(p.clone()), japanese())).keep, vec![0, 2, 4, 5]);
+    p["skip_when_only"] = serde_json::json!(["subtitles", "audio"]);
+    assert!(matches!(run(&sample(), &profile(p.clone()), japanese()), Decision::Skip { .. }));
+    p["video"] = serde_json::json!({ "enabled": true, "min_gb_per_hour": 1.0 });
+    assert_eq!(job(run(&sample(), &profile(p), japanese())).kind, JobKind::Encode);
+}

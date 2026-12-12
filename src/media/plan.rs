@@ -3,7 +3,7 @@ use serde::{Deserialize, Serialize};
 use super::probe::{MediaInfo, StreamInfo, StreamKind};
 use super::tracks::{audio_gated, select_audio, select_subtitles, uses_original};
 use crate::config::Profile;
-use crate::config::profile::{Codec, DolbyVisionPolicy, HdrPolicy};
+use crate::config::profile::{Codec, DolbyVisionPolicy, HdrPolicy, TrackChange};
 use crate::config::worker::JobKind;
 use crate::lang::LanguageTable;
 
@@ -146,6 +146,11 @@ pub fn plan(input: &PlanInput) -> Decision {
         let reason = if summary.is_empty() { "no changes".to_string() } else { summary.join("; ") };
         return skip(reason, false);
     }
+    if video.is_none()
+        && let Some(why) = only_minor_changes(&keep, info, &profile.skip_when_only)
+    {
+        return skip(format!("{why}; {}", summary.join("; ")), false);
+    }
 
     let default_dropped = audio.iter().any(|a| a.default && !audio_keep.contains(&a.index));
     let kept_of = |k: StreamKind| info.streams.iter().filter(|s| s.kind == k && keep.contains(&s.index)).count();
@@ -183,6 +188,40 @@ pub fn is_derived(s: &StreamInfo) -> bool {
 /// True if the plan leaves out any source stream other than derived ones.
 pub fn drops_tracks(plan: &JobPlan, source: &MediaInfo) -> bool {
     source.streams.iter().any(|s| !is_derived(s) && !plan.keep.contains(&s.index))
+}
+
+/// Some(reason) when every stream left out of `keep` is a change listed in `skip_when_only`,
+/// so a track-only job is not worth the transfer. Callers handle video encodes separately.
+pub fn only_minor_changes(keep: &[u32], source: &MediaInfo, skip_when_only: &[TrackChange]) -> Option<String> {
+    let mut changes = Vec::new();
+    for s in source.streams.iter().filter(|s| !is_derived(s) && !keep.contains(&s.index)) {
+        let change = match s.kind {
+            StreamKind::Subtitle => TrackChange::Subtitles,
+            StreamKind::Audio => TrackChange::Audio,
+            StreamKind::Attachment => TrackChange::Attachments,
+            StreamKind::Data => TrackChange::Data,
+            StreamKind::Video => return None,
+        };
+        if !skip_when_only.contains(&change) {
+            return None;
+        }
+        if !changes.contains(&change) {
+            changes.push(change);
+        }
+    }
+    if changes.is_empty() {
+        return None;
+    }
+    let names: Vec<&str> = changes
+        .iter()
+        .map(|c| match c {
+            TrackChange::Subtitles => "subtitles",
+            TrackChange::Audio => "audio",
+            TrackChange::Attachments => "attachments",
+            TrackChange::Data => "data",
+        })
+        .collect();
+    Some(format!("only {} would change (skip_when_only)", names.join(" and ")))
 }
 
 fn video_plan(v: &StreamInfo, input: &PlanInput, summary: &mut Vec<String>) -> Option<VideoPlan> {

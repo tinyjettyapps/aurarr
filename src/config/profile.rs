@@ -42,6 +42,20 @@ pub enum DolbyVisionPolicy {
     RemuxOnly,
 }
 
+/// A kind of track change that `skip_when_only` can mark as not worth a job on its own.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum TrackChange {
+    /// Dropping subtitle tracks.
+    Subtitles,
+    /// Dropping audio tracks.
+    Audio,
+    /// Dropping attachments (fonts, cover art).
+    Attachments,
+    /// Dropping data streams.
+    Data,
+}
+
 /// Rules for audio tracks.
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 #[serde(default, deny_unknown_fields)]
@@ -145,6 +159,10 @@ pub struct Profile {
     pub keep_data_streams: bool,
     /// Output file extension without dot, e.g. "mkv". null keeps the source extension.
     pub output_extension: Option<String>,
+    /// Track changes not worth a job on their own. When every planned change is in this list
+    /// (and the video is not re-encoded), the file is skipped instead of sent to a worker.
+    /// E.g. ["subtitles"] skips files that would only lose subtitles.
+    pub skip_when_only: Vec<TrackChange>,
 }
 
 impl Default for Profile {
@@ -157,6 +175,7 @@ impl Default for Profile {
             keep_attachments: true,
             keep_data_streams: true,
             output_extension: None,
+            skip_when_only: vec![],
         }
     }
 }

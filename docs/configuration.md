@@ -78,7 +78,8 @@ A profile with no fields changes nothing. Set only what you need. `inherits` nam
   "dolby_vision": "skip",
   "keep_attachments": true,
   "keep_data_streams": true,
-  "output_extension": null
+  "output_extension": null,
+  "skip_when_only": []
 }
 ```
 
@@ -92,6 +93,8 @@ In both lists, a track in the original language is never dropped while `"origina
 
 **Video.** Encoding happens only if `enabled`, the codec is not in `skip_codecs` or already a target, and at least one of `min_bitrate_kbps`, `min_size_mb`, `min_gb_per_hour` is exceeded (if none are set, every file qualifies). A worker uses the first target it has an encoder for. Hardware encoders are preferred; software encoders (`libx265`, `libsvtav1`, `libx264`) are used only with `allow_software`. If the result is not at least `min_savings_percent` smaller, it is discarded; if tracks were to be dropped, a stream-copy job is queued instead. HDR is skipped by default (`"hdr": "encode"` re-encodes as 10-bit). Dolby Vision files are skipped by default (`"remux_only"` allows track cleanup without re-encoding).
 
+**Skipping minor changes.** Every job copies the whole file to a worker and back, even when it only drops a few small tracks. `skip_when_only` lists track changes that are not worth that on their own: `"subtitles"`, `"audio"`, `"attachments"`, `"data"`. When every stream a plan would drop is of a listed kind and the video is not re-encoded, the file is skipped and the reason is saved, e.g. `only subtitles would change (skip_when_only); drop subtitle #2 (bul, subrip); ...`. If anything else changes, the job runs and drops the listed tracks too. With `["subtitles", "audio"]` only re-encodes run. The same check decides whether a stream-copy job is queued after an encode that saved too little. Already-queued jobs keep their plan; files evaluated before the change are re-evaluated by `aurarr scan --force`.
+
 ### Profile recipes
 
 ```json
@@ -100,6 +103,7 @@ In both lists, a track in the original language is never dropped while `"origina
 "english-only": { "audio": { "keep": ["English"], "require_original": false }, "subtitles": { "keep": ["English"] } }
 "shrink-only":  { "video": { "enabled": true, "targets": ["hevc"], "min_gb_per_hour": 3.0 } }
 "4k":           { "inherits": "default", "video": { "enabled": false }, "dolby_vision": "remux_only" }
+"no-sub-only":  { "inherits": "default", "skip_when_only": ["subtitles"] }
 ```
 
 ## Worker

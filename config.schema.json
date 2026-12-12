@@ -369,6 +369,14 @@
           ],
           "default": null
         },
+        "skip_when_only": {
+          "description": "Track changes not worth a job on their own. When every planned change is in this list\n(and the video is not re-encoded), the file is skipped instead of sent to a worker.\nE.g. [\"subtitles\"] skips files that would only lose subtitles.",
+          "type": "array",
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/TrackChange"
+          }
+        },
         "subtitles": {
           "$ref": "#/$defs/SubtitleRules",
           "default": {
@@ -667,6 +675,31 @@
         }
       },
       "additionalProperties": false
+    },
+    "TrackChange": {
+      "description": "A kind of track change that `skip_when_only` can mark as not worth a job on its own.",
+      "oneOf": [
+        {
+          "description": "Dropping subtitle tracks.",
+          "type": "string",
+          "const": "subtitles"
+        },
+        {
+          "description": "Dropping audio tracks.",
+          "type": "string",
+          "const": "audio"
+        },
+        {
+          "description": "Dropping attachments (fonts, cover art).",
+          "type": "string",
+          "const": "attachments"
+        },
+        {
+          "description": "Dropping data streams.",
+          "type": "string",
+          "const": "data"
+        }
+      ]
     },
     "Transport": {
       "oneOf": [
