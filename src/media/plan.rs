@@ -109,7 +109,7 @@ pub fn plan(input: &PlanInput) -> Decision {
     let sub_keep = select_subtitles(&subs, profile, langs, original_codes.as_ref(), &mut summary);
 
     let mp4_family = output_extension != "mkv";
-    if mp4_family && let Some(bad) = subs.iter().find(|s| sub_keep.contains(&s.index) && s.codec != "mov_text") {
+    if mp4_family && let Some(bad) = subs.iter().find(|s| sub_keep.contains(&s.index) && !mp4_family_holds(&output_extension, &s.codec)) {
         return skip(format!("subtitle codec '{}' cannot be stored in .{output_extension}", bad.codec), false);
     }
 
@@ -241,6 +241,16 @@ fn thresholds_exceeded(info: &MediaInfo, r: &crate::config::profile::VideoRules)
     ];
     let set: Vec<bool> = checks.into_iter().flatten().collect();
     set.is_empty() || set.into_iter().any(|x| x)
+}
+
+/// Subtitle codecs ffmpeg can stream-copy into an MP4-family container. The m4v (ipod) muxer
+/// takes text only; PGS has no MP4 mapping at all.
+fn mp4_family_holds(ext: &str, codec: &str) -> bool {
+    match codec {
+        "mov_text" => true,
+        "dvd_subtitle" => matches!(ext, "mp4" | "mov"),
+        _ => false,
+    }
 }
 
 #[cfg(test)]

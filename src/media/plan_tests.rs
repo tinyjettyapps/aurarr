@@ -168,6 +168,23 @@ fn mp4_output_rejects_non_mov_text_subtitles() {
 }
 
 #[test]
+fn dvd_subtitles_stay_in_mp4_and_mov_but_not_m4v() {
+    let info = media(vec![
+        stream(0, StreamKind::Video, "h264", None),
+        stream(1, StreamKind::Audio, "ac3", Some("eng")),
+        stream(2, StreamKind::Audio, "ac3", Some("zho")),
+        stream(3, StreamKind::Subtitle, "dvd_subtitle", Some("eng")),
+    ]);
+    let langs = LanguageTable::new(&HashMap::new());
+    let orig = OriginalLanguage::Known("Chinese".into());
+    let p = profile(serde_json::json!({ "audio": { "keep": ["original"] } }));
+    let input = PlanInput { info: &info, profile: &p, original: &orig, langs: &langs, processed_tag: "T", source_ext: "mp4" };
+    assert_eq!(job(plan(&input)).keep, vec![0, 2, 3]);
+    assert_eq!(job(plan(&PlanInput { source_ext: "mov", ..input })).keep, vec![0, 2, 3]);
+    assert!(matches!(plan(&PlanInput { source_ext: "m4v", ..input }), Decision::Skip { .. }));
+}
+
+#[test]
 fn unsupported_source_container_needs_output_extension() {
     let info = sample();
     let p = profile(serde_json::json!({ "audio": { "keep": ["eng"] } }));

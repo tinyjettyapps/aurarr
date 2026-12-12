@@ -183,7 +183,7 @@ Staged outputs from crashed or failed jobs are removed at server start. Worker s
 - No prebuilt binaries or published image yet; build from source.
 - If a replaced file cannot be deleted after a container change (e.g. `X.avi` to `X.mkv`), the job still completes and the server logs a warning; delete the old file by hand.
 - HDR10+ dynamic metadata and Dolby Vision RPUs are not preserved by re-encoding, hence the defaults.
-- Bitmap subtitles (PGS, VobSub) cannot go into MP4; such files are skipped unless `output_extension` is `mkv`. MP4 `mov_text` subtitles are converted to SRT when the output is MKV. Data streams (e.g. GoPro telemetry) can only be carried into `.mov`; with `keep_data_streams` on (the default), files with such streams are skipped for other output containers. MP4/MOV chapter and timecode tracks are rebuilt from the chapters and timecode tag, never copied.
+- PGS subtitles cannot go into MP4/MOV, and VobSub (DVD) subtitles cannot go into M4V; such files are skipped unless `output_extension` is `mkv`. MP4 `mov_text` subtitles are converted to SRT when the output is MKV. Data streams (e.g. GoPro telemetry) can only be carried into `.mov`; with `keep_data_streams` on (the default), files with such streams are skipped for other output containers. MP4/MOV chapter and timecode tracks are rebuilt from the chapters and timecode tag, never copied.
 - Symlinked files are skipped (the original could not be kept in trash). Files inside symlinked folders are processed.
 - A failing worker backs off exponentially (up to 32x `poll_secs`) so it does not exhaust every job's `max_attempts`.
 - A worker's startup test encode uses the built-in encoder arguments. A broken server-side `encoders` override shows up as failed jobs, not at worker startup.
