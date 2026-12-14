@@ -31,6 +31,20 @@ impl Db {
         self.with(|c| c.prepare(&format!("SELECT {JOB_COLS} FROM jobs WHERE status=?1"))?.query_map([status], row_to_job)?.collect())
     }
 
+    /// Returns a finalizing job to the queue, or fails it when out of attempts, and forgets its
+    /// trash copy. Only for jobs whose original is still in place. Returns whether a row changed.
+    pub fn requeue_finalizing(&self, id: i64, error: &str, max_attempts: u32) -> Result<bool> {
+        self.with(|c| {
+            c.execute(
+                "UPDATE jobs SET status = CASE WHEN attempts >= ?3 THEN 'failed' ELSE 'pending' END,
+                 worker=NULL, lease=NULL, lease_expires=NULL, stage=NULL, trash_path=NULL, error=?2, updated_at=?4
+                 WHERE id=?1 AND status='finalizing'",
+                params![id, error, max_attempts, now()],
+            )
+            .map(|n| n == 1)
+        })
+    }
+
     pub fn set_trash(&self, id: i64, trash: Option<&str>) -> Result<()> {
         self.with(|c| c.execute("UPDATE jobs SET trash_path=?2 WHERE id=?1", params![id, trash]).map(|_| ()))
     }
@@ -111,5 +125,26 @@ mod tests {
         drop(db);
         let reopened = Db::open(&dir.path().join("t.db")).unwrap();
         assert_eq!(reopened.meta("k").unwrap().as_deref(), Some("2"));
+    }
+
+    #[test]
+    fn requeue_finalizing_only_touches_finalizing_jobs() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = Db::open(&dir.path().join("t.db")).unwrap();
+        let plan: crate::media::plan::JobPlan = serde_json::from_value(serde_json::json!({
+            "kind": "remux", "keep": [0], "video": null, "set_first_audio_default": false,
+            "output_extension": "mkv", "tag": null, "expected": { "video": 1, "audio": 0, "subtitle": 0 }, "summary": []
+        }))
+        .unwrap();
+        let source = Fingerprint { size: 1, mtime: 1 };
+        let job = super::super::db::NewJob { path: "/m/a.mkv", library: "m", arr_id: None, plan: &plan, source, duration: 1.0, target: "/m/a.mkv" };
+        let id = db.insert_job(&job).unwrap().unwrap();
+        assert!(db.start_job(id, "w", "lease", 60, None).unwrap());
+        db.set_status(id, Some("lease"), "finalizing", None).unwrap();
+        db.set_trash(id, Some("/trash/x")).unwrap();
+        assert!(db.requeue_finalizing(id, "finalize: disk busy", 3).unwrap());
+        assert_eq!(db.job(id).unwrap().unwrap().status, "pending");
+        assert!(db.trash_entries().unwrap().is_empty());
+        assert!(!db.requeue_finalizing(id, "again", 3).unwrap(), "a pending job is left alone");
     }
 }

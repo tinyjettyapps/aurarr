@@ -1,4 +1,4 @@
-//! Periodic housekeeping: expired leases and trash retention.
+//! Periodic housekeeping: expired leases, orphaned staged outputs and trash retention.
 use std::collections::HashSet;
 use std::path::PathBuf;
 use std::time::Duration;
@@ -8,6 +8,7 @@ use super::db::now;
 
 const TICK: Duration = Duration::from_secs(30);
 const TRASH_EVERY_TICKS: u32 = 120;
+const SWEEP_EVERY_TICKS: u32 = 120;
 
 pub async fn run(s: Shared) {
     let mut tick = 0u32;
@@ -15,6 +16,11 @@ pub async fn run(s: Shared) {
         expire_leases(&s);
         if tick.is_multiple_of(TRASH_EVERY_TICKS) {
             purge_trash(&s).await;
+        }
+        // Startup already swept.
+        if tick > 0 && tick.is_multiple_of(SWEEP_EVERY_TICKS) {
+            let s = s.clone();
+            let _ = tokio::task::spawn_blocking(move || sweep_staging(&s)).await;
         }
         tick = tick.wrapping_add(1);
         tokio::time::sleep(TICK).await;
@@ -42,24 +48,29 @@ fn expire_leases(s: &Shared) {
     }
 }
 
-/// Deletes staged outputs left behind by jobs that are no longer running (crashes, failed finalizes).
-/// Only touches files named like staged outputs: `<job id>-<32 hex lease>.<ext>[.part]`.
+/// Deletes staged outputs left behind by jobs that are no longer running or finalizing
+/// (crashes, requeues). Only touches files named like staged outputs: `<job id>-<32 hex lease>.<ext>[.part]`.
 pub fn sweep_staging(s: &Shared) {
-    let live: HashSet<String> = match s.db.jobs_with_status("running") {
-        Ok(jobs) => jobs.into_iter().filter_map(|j| j.lease.map(|l| format!("{}-{l}", j.id))).collect(),
-        Err(e) => return tracing::error!("listing running jobs: {e:#}"),
-    };
     let cfg = &s.rt.cfg;
     let dirs: HashSet<PathBuf> =
         cfg.libraries.iter().map(|l| cfg.library_staging(l)).chain([cfg.staging_root()]).collect();
-    for dir in dirs {
-        let Ok(entries) = std::fs::read_dir(&dir) else { continue };
-        for e in entries.flatten() {
-            let name = e.file_name().to_string_lossy().into_owned();
-            let Some(key) = staged_key(&name) else { continue };
-            if !live.contains(key) && std::fs::remove_file(e.path()).is_ok() {
-                tracing::info!(file = %e.path().display(), "removed orphaned staged output");
-            }
+    let staged: Vec<(PathBuf, String)> = dirs
+        .iter()
+        .filter_map(|d| std::fs::read_dir(d).ok())
+        .flat_map(|entries| entries.flatten())
+        .filter_map(|e| staged_key(&e.file_name().to_string_lossy()).map(|k| (e.path(), k.to_string())))
+        .collect();
+    // Listed after the files, so a job claimed meanwhile is live rather than its output deleted.
+    let mut live = HashSet::new();
+    for status in ["running", "finalizing"] {
+        match s.db.jobs_with_status(status) {
+            Ok(jobs) => live.extend(jobs.into_iter().filter_map(|j| j.lease.map(|l| format!("{}-{l}", j.id)))),
+            Err(e) => return tracing::error!("listing {status} jobs: {e:#}"),
+        }
+    }
+    for (path, key) in staged {
+        if !live.contains(&key) && std::fs::remove_file(&path).is_ok() {
+            tracing::info!(file = %path.display(), "removed orphaned staged output");
         }
     }
 }

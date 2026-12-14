@@ -104,7 +104,7 @@ pub async fn run(rt: ServerRuntime) -> Result<()> {
         Ok(n) => tracing::info!(jobs = n, "renewed leases of running jobs after restart"),
         Err(e) => tracing::error!("renewing leases: {e:#}"),
     }
-    finalize::recover(&state).await;
+    finalize::recover(&state);
     janitor::sweep_staging(&state);
     tokio::spawn(janitor::run(state.clone()));
     tokio::spawn(schedule(state.clone()));

@@ -1,5 +1,6 @@
 //! Verifies a staged output and swaps it into the library.
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 use anyhow::{Context, Result, bail};
 
@@ -13,24 +14,79 @@ use crate::media::plan::{TAG_SKIP_ENCODE, drops_tracks, only_minor_changes};
 use crate::media::probe::{MediaInfo, probe};
 use crate::media::verify::{Verdict, verify};
 
+/// Waits before each retry of a failed finalize. Retries are safe at any point: a finalize
+/// interrupted after the swap resumes from the swapped files.
+const RETRY_WAITS: [Duration; 2] = [Duration::from_secs(30), Duration::from_secs(120)];
+
 pub async fn run(s: Shared, id: i64) {
-    if let Err(e) = finalize(&s, id).await {
-        tracing::error!(id, "finalize failed: {e:#}");
-        let _ = s.db.set_status(id, None, "failed", Some(&format!("finalize: {e:#}")));
+    let mut waits = RETRY_WAITS.iter();
+    loop {
+        let Err(e) = finalize(&s, id).await else { return };
+        match waits.next() {
+            Some(wait) => {
+                tracing::warn!(id, "finalize failed, retrying in {}s: {e:#}", wait.as_secs());
+                tokio::time::sleep(*wait).await;
+            }
+            None => return give_up(&s, id, &e),
+        }
+    }
+}
+
+/// A job whose original is untouched goes back to the queue. One that failed after the swap
+/// is marked failed: requeueing it would only cancel it as "source changed".
+fn give_up(s: &Shared, id: i64, e: &anyhow::Error) {
+    tracing::error!(id, "finalize failed: {e:#}");
+    let msg = format!("finalize: {e:#}");
+    let report = |r: Result<bool>| {
+        if let Err(e) = r {
+            tracing::error!(id, "database: {e:#}");
+        }
+    };
+    match locate(s, id) {
+        Ok(at) if Fingerprint::of(&at.paths.source).ok() == Some(at.job.source) && !already_swapped(&at.paths, at.job.source) => {
+            let requeued = s.db.requeue_finalizing(id, &msg, s.rt.cfg.max_attempts);
+            if matches!(requeued, Ok(true)) {
+                discard(&at.paths, &at.staged);
+            }
+            report(requeued);
+        }
+        _ => match s.db.job(id) {
+            Ok(Some(job)) if job.status == "finalizing" => report(s.db.set_status(id, None, "failed", Some(&msg))),
+            Ok(_) => {}
+            Err(e) => tracing::error!(id, "database: {e:#}"),
+        },
     }
 }
 
 /// Re-runs finalization for jobs interrupted by a restart.
-pub async fn recover(s: &Shared) {
+pub fn recover(s: &Shared) {
     match s.db.jobs_with_status("finalizing") {
         Ok(jobs) => {
             for job in jobs {
                 tracing::info!(id = job.id, "resuming interrupted finalize");
-                run(s.clone(), job.id).await;
+                tokio::spawn(run(s.clone(), job.id));
             }
         }
         Err(e) => tracing::error!("listing finalizing jobs: {e:#}"),
     }
+}
+
+/// Where a finalizing job's files are.
+struct Located {
+    job: JobRow,
+    lib: LibraryConfig,
+    staged: PathBuf,
+    paths: SwapPaths,
+}
+
+fn locate(s: &Shared, id: i64) -> Result<Located> {
+    let job = s.db.job(id)?.context("job vanished")?;
+    let lease = job.lease.clone().context("job has no lease")?;
+    let lib = s.library(&job.library).context("library is no longer configured")?.clone();
+    let staged = s.staging_path(&job, &lease).context("library is no longer configured")?;
+    let trash_root = s.rt.cfg.library_trash(&lib);
+    let paths = SwapPaths::new(Path::new(&job.path), &job.plan.output_extension, &trash_root, &format!("{id}-{lease}"));
+    Ok(Located { job, lib, staged, paths })
 }
 
 async fn exists(p: &Path) -> bool {
@@ -38,12 +94,10 @@ async fn exists(p: &Path) -> bool {
 }
 
 async fn finalize(s: &Shared, id: i64) -> Result<()> {
-    let job = s.db.job(id)?.context("job vanished")?;
-    let lease = job.lease.clone().context("job has no lease")?;
-    let lib = s.library(&job.library).context("library is no longer configured")?.clone();
-    let staged = s.staging_path(&job, &lease).context("library is no longer configured")?;
-    let trash_root = s.rt.cfg.library_trash(&lib);
-    let paths = SwapPaths::new(Path::new(&job.path), &job.plan.output_extension, &trash_root, &format!("{id}-{lease}"));
+    let Located { job, lib, staged, paths } = locate(s, id)?;
+    if job.status != "finalizing" {
+        return Ok(());
+    }
 
     let output = match (exists(&staged).await, exists(&paths.tmp).await) {
         (true, _) => staged,
