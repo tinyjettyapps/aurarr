@@ -116,7 +116,7 @@ async fn execute(ctx: &Ctx, a: &Assignment, scratch: &Path, status: &Status, can
             let src_ext = Path::new(&a.source_path).extension().map(|e| e.to_string_lossy().into_owned()).unwrap_or_default();
             let input = scratch.join(format!("source.{src_ext}"));
             status.set_stage("downloading");
-            unless_cancelled(cancel, ctx.client.download(a.job_id, &a.lease, &input, idle)).await?;
+            unless_cancelled(cancel, ctx.client.download(a.job_id, &a.lease, &input, a.source_size, idle)).await?;
             (input, scratch.join(format!("output.{ext}")))
         }
         Transport::Direct => (

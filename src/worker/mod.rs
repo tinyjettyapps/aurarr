@@ -1,6 +1,7 @@
 pub mod client;
 pub mod ffmpeg;
 pub mod job;
+mod transfer;
 
 use std::sync::Arc;
 use std::time::Duration;

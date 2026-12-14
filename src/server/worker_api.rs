@@ -20,6 +20,9 @@ use super::db::{Fingerprint, JobRow};
 use super::{Shared, finalize, part_path};
 use crate::protocol::{Assignment, ClaimRequest, Complete, Fail, Heartbeat, HeartbeatReply};
 
+/// Read size for serving sources; the 64 KiB default costs a syscall per small chunk.
+const TRANSFER_CHUNK: usize = 1 << 20;
+
 /// Unpredictable token identifying one claim of a job.
 fn new_lease() -> String {
     static COUNTER: AtomicU64 = AtomicU64::new(0);
@@ -108,7 +111,7 @@ pub struct LeaseQuery {
 /// Serves the source file (with Range support) to the worker holding the lease.
 pub async fn source(State(s): State<Shared>, Path(id): Path<i64>, Query(q): Query<LeaseQuery>, req: Request) -> ApiResult<Response> {
     let job = leased(&s, id, &q.lease)?;
-    let Ok(resp) = ServeFile::new(&job.path).oneshot(req).await;
+    let Ok(resp) = ServeFile::new(&job.path).with_buf_chunk_size(TRANSFER_CHUNK).oneshot(req).await;
     Ok(resp.into_response())
 }
 
