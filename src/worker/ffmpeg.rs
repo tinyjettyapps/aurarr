@@ -4,6 +4,7 @@ use std::ffi::OsString;
 use std::process::Stdio;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result, bail};
 use tokio::io::{AsyncBufReadExt, BufReader};
@@ -24,12 +25,14 @@ pub fn progress_secs(line: &str) -> Option<f64> {
 
 /// Runs ffmpeg to completion. On cancel the process is killed and waited for, so its files are
 /// closed before the caller cleans up (Windows cannot delete open files).
-/// `progress` receives the completed fraction as f64 bits.
+/// `progress` receives the completed fraction as f64 bits. A run whose output position does not
+/// advance for `stall` (zero disables the check) is killed, so a hung encoder frees its slot.
 pub async fn run(
     ffmpeg: &str,
     args: Vec<OsString>,
     duration: f64,
     progress: Arc<AtomicU64>,
+    stall: Duration,
     cancel: &CancellationToken,
 ) -> Result<()> {
     let mut child = Command::new(ffmpeg)
@@ -43,12 +46,19 @@ pub async fn run(
     let stdout = child.stdout.take().context("no stdout")?;
     let stderr = child.stderr.take().context("no stderr")?;
 
+    let started = Instant::now();
+    let advanced = Arc::new(AtomicU64::new(0)); // ms after start of the last forward step
+    let seen = advanced.clone();
     let reader = tokio::spawn(async move {
         let mut lines = BufReader::new(stdout).lines();
+        let mut furthest = 0.0f64;
         while let Ok(Some(line)) = lines.next_line().await {
-            if let Some(secs) = progress_secs(&line)
-                && duration > 0.0
-            {
+            let Some(secs) = progress_secs(&line) else { continue };
+            if secs > furthest {
+                furthest = secs;
+                seen.store(started.elapsed().as_millis() as u64, Ordering::Relaxed);
+            }
+            if duration > 0.0 {
                 progress.store((secs / duration).clamp(0.0, 1.0).to_bits(), Ordering::Relaxed);
             }
         }
@@ -65,11 +75,28 @@ pub async fn run(
         Vec::from(tail).join("\n")
     });
 
+    let stalled = async {
+        if stall.is_zero() {
+            return std::future::pending().await;
+        }
+        loop {
+            tokio::time::sleep(Duration::from_secs(10).min(stall)).await;
+            let quiet = (started.elapsed().as_millis() as u64).saturating_sub(advanced.load(Ordering::Relaxed));
+            if quiet >= stall.as_millis() as u64 {
+                return;
+            }
+        }
+    };
     let status = tokio::select! {
         s = child.wait() => s?,
         _ = cancel.cancelled() => {
             let _ = child.kill().await;
             bail!("cancelled");
+        }
+        _ = stalled => {
+            let _ = child.kill().await;
+            let tail = tail.await.unwrap_or_default();
+            bail!("ffmpeg stalled: no progress for {}s; killed:\n{tail}", stall.as_secs());
         }
     };
     let _ = reader.await;
@@ -105,7 +132,19 @@ mod tests {
             c.cancel();
         });
         let started = std::time::Instant::now();
-        let r = run("ffmpeg", args, 0.0, Arc::default(), &cancel).await;
+        let r = run("ffmpeg", args, 0.0, Arc::default(), Duration::ZERO, &cancel).await;
         assert!(r.is_err() && started.elapsed().as_secs() < 5);
+    }
+
+    #[tokio::test]
+    async fn kills_a_run_that_stops_advancing() {
+        if std::process::Command::new("ffmpeg").arg("-version").output().is_err() {
+            return;
+        }
+        // Without `-progress pipe:1` ffmpeg reports no out_time, so the run looks stalled.
+        let args = ["-nostats", "-re", "-f", "lavfi", "-i", "testsrc2=r=25", "-f", "null", "-"].map(OsString::from).to_vec();
+        let started = std::time::Instant::now();
+        let r = run("ffmpeg", args, 0.0, Arc::default(), Duration::from_secs(1), &CancellationToken::new()).await;
+        assert!(r.unwrap_err().to_string().contains("stalled") && started.elapsed().as_secs() < 5);
     }
 }

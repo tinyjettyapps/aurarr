@@ -58,6 +58,9 @@ pub struct WorkerConfig {
     /// Abort a download or upload that moves no data for this many seconds.
     #[serde(default = "default_transfer_idle")]
     pub transfer_idle_secs: u64,
+    /// Kill ffmpeg when its output position stops advancing for this many seconds. 0 disables.
+    #[serde(default = "default_ffmpeg_stall")]
+    pub ffmpeg_stall_secs: u64,
 }
 
 fn default_name() -> String {
@@ -69,6 +72,9 @@ fn default_name() -> String {
 }
 fn default_transfer_idle() -> u64 {
     300
+}
+fn default_ffmpeg_stall() -> u64 {
+    1800
 }
 fn default_accepts() -> Vec<JobKind> {
     vec![JobKind::Remux, JobKind::Encode]

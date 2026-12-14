@@ -127,7 +127,8 @@ async fn execute(ctx: &Ctx, a: &Assignment, scratch: &Path, status: &Status, can
     status.set_stage("processing");
     let args = command::build(&a.plan, a.encoder.as_ref(), &input, &output);
     tracing::debug!(id = a.job_id, ?args, "ffmpeg");
-    ffmpeg::run(&ctx.cfg.ffmpeg_path, args, a.duration_secs, status.progress.clone(), cancel).await?;
+    let stall = std::time::Duration::from_secs(ctx.cfg.ffmpeg_stall_secs);
+    ffmpeg::run(&ctx.cfg.ffmpeg_path, args, a.duration_secs, status.progress.clone(), stall, cancel).await?;
     let size = tokio::fs::metadata(&output).await?.len();
     if ctx.cfg.transport == Transport::Http {
         status.set_stage("uploading");
