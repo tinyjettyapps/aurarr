@@ -108,10 +108,30 @@ pub async fn run(rt: ServerRuntime) -> Result<()> {
     janitor::sweep_staging(&state);
     tokio::spawn(janitor::run(state.clone()));
     tokio::spawn(schedule(state.clone()));
+    tokio::spawn(warn_unmonitor(state.clone()));
     let listener = tokio::net::TcpListener::bind(&listen).await.with_context(|| format!("binding {listen}"))?;
     tracing::info!(%listen, "server listening");
     axum::serve(listener, api::router(state)).await?;
     Ok(())
+}
+
+/// An arr that unmonitors items whose file vanishes will unmonitor every item whose file this
+/// server gives a new extension: its rescan sees the old name gone before it imports the new one.
+async fn warn_unmonitor(state: Shared) {
+    let renames = |lib: &&LibraryConfig| state.rt.profiles.get(&lib.profile).is_some_and(|p| p.output_extension.is_some());
+    let arrs: std::collections::BTreeSet<&String> = state.rt.cfg.libraries.iter().filter(renames).filter_map(|l| l.arr.as_ref()).collect();
+    for name in arrs {
+        let Some(client) = state.arrs.get(name) else { continue };
+        match client.unmonitors_missing().await {
+            Ok(true) => tracing::warn!(
+                arr = %name,
+                "this arr unmonitors items whose file is deleted, and a profile here changes file extensions; \
+                 turn off \"Unmonitor Deleted Movies/Episodes\" in its Media Management settings or replaced items stop being monitored"
+            ),
+            Ok(false) => {}
+            Err(e) => tracing::warn!(arr = %name, "could not read media management settings: {e:#}"),
+        }
+    }
 }
 
 async fn schedule(state: Shared) {

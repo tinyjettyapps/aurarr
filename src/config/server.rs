@@ -37,6 +37,10 @@ pub struct ArrConfig {
     /// Ask the arr to rescan the item after a file is replaced.
     #[serde(default = "yes")]
     pub rescan: bool,
+    /// After the rescan, ask the arr to rename the item's files to its naming format, so names
+    /// that mention codecs or audio match the new file. Implies `rescan`.
+    #[serde(default)]
+    pub rename: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]

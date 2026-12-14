@@ -2,7 +2,7 @@
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use anyhow::{Context, Result};
+use anyhow::{Context, Result, bail, ensure};
 use serde_json::{Value, json};
 
 use crate::config::server::{ArrConfig, ArrKind};
@@ -23,6 +23,10 @@ const ITEMS_TTL: Duration = Duration::from_secs(60);
 const ERROR_TTL: Duration = Duration::from_secs(30);
 /// A file missing from a list at least this old refetches it, so items added since are found.
 const MISS_REFETCH: Duration = Duration::from_secs(10);
+
+/// How often and how long a command is polled while waiting for it to finish.
+const COMMAND_POLL: Duration = Duration::from_secs(2);
+const COMMAND_WAIT: Duration = Duration::from_secs(600);
 
 type Fetched = Result<Arc<Vec<ArrItem>>, String>;
 
@@ -117,23 +121,67 @@ impl ArrClient {
         fetched
     }
 
-    /// Asks the arr to rescan the movie or series.
-    pub async fn rescan(&self, id: i64) -> Result<()> {
-        let body = match self.cfg.kind {
-            ArrKind::Radarr => json!({ "name": "RescanMovie", "movieId": id }),
-            ArrKind::Sonarr => json!({ "name": "RescanSeries", "seriesId": id }),
+    /// Rescans the movie or series, then renames its files when `rename` is set. The arr folds a
+    /// request into an identical command already queued or running; a running one may have read
+    /// the old file, so that case waits for it to finish and asks again.
+    pub async fn refresh(&self, id: i64) -> Result<()> {
+        let (rescan, rename) = match self.cfg.kind {
+            ArrKind::Radarr => (json!({ "name": "RescanMovie", "movieId": id }), json!({ "name": "RenameMovie", "movieIds": [id] })),
+            ArrKind::Sonarr => (json!({ "name": "RescanSeries", "seriesId": id }), json!({ "name": "RenameSeries", "seriesIds": [id] })),
         };
+        let (mut cmd, status) = self.command(&rescan).await?;
+        if status == "started" {
+            self.wait_for(cmd).await?;
+            cmd = self.command(&rescan).await?.0;
+        }
+        if self.cfg.rename {
+            self.wait_for(cmd).await?;
+            self.command(&rename).await?;
+        }
+        Ok(())
+    }
+
+    /// Queues a command; returns its id and status.
+    async fn command(&self, body: &Value) -> Result<(i64, String)> {
         let url = self.url("command");
-        self.http
+        let v: Value = self
+            .http
             .post(&url)
             .header("X-Api-Key", &self.cfg.api_key)
             .timeout(Duration::from_secs(30))
-            .json(&body)
+            .json(body)
             .send()
             .await
             .with_context(|| format!("POST {url}"))?
-            .error_for_status()?;
-        Ok(())
+            .error_for_status()?
+            .json()
+            .await?;
+        let id = v.get("id").and_then(Value::as_i64).context("command reply has no id")?;
+        Ok((id, v.get("status").and_then(Value::as_str).unwrap_or("").to_string()))
+    }
+
+    async fn wait_for(&self, cmd: i64) -> Result<()> {
+        let started = Instant::now();
+        loop {
+            let v = self.get(&format!("command/{cmd}")).await?;
+            match v.get("status").and_then(Value::as_str).unwrap_or("") {
+                "queued" | "started" => {}
+                "completed" => return Ok(()),
+                other => bail!("command {cmd} ended as {other}"),
+            }
+            ensure!(started.elapsed() < COMMAND_WAIT, "command {cmd} still running after {}s", COMMAND_WAIT.as_secs());
+            tokio::time::sleep(COMMAND_POLL).await;
+        }
+    }
+
+    /// Whether the arr unmonitors an item whose file disappears from disk.
+    pub async fn unmonitors_missing(&self) -> Result<bool> {
+        let key = match self.cfg.kind {
+            ArrKind::Radarr => "autoUnmonitorPreviouslyDownloadedMovies",
+            ArrKind::Sonarr => "autoUnmonitorPreviouslyDownloadedEpisodes",
+        };
+        let v = self.get("config/mediamanagement").await?;
+        Ok(v.get(key).and_then(Value::as_bool).unwrap_or(false))
     }
 }
 

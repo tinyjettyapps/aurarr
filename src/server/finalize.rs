@@ -237,8 +237,8 @@ async fn complete(s: &Shared, job: &JobRow, lib: &LibraryConfig, paths: &SwapPat
 async fn notify(s: Shared, arr: Option<String>, arr_id: Option<i64>, source: PathBuf, final_path: PathBuf) {
     if let (Some(name), Some(id)) = (arr, arr_id)
         && let Some(client) = s.arrs.get(&name)
-        && client.config().rescan
-        && let Err(e) = client.rescan(id).await
+        && (client.config().rescan || client.config().rename)
+        && let Err(e) = client.refresh(id).await
     {
         tracing::warn!(arr = %name, "rescan failed: {e:#}");
     }
