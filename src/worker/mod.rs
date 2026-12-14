@@ -13,7 +13,7 @@ use anyhow::{Context, Result, ensure};
 pub use client::ServerClient;
 
 use crate::config::WorkerConfig;
-use crate::config::worker::JobKind;
+use crate::config::worker::{JobKind, Transport};
 use crate::media::detect::detect;
 use crate::protocol::ClaimRequest;
 
@@ -42,7 +42,7 @@ pub async fn run(cfg: WorkerConfig) -> Result<()> {
     }
     std::fs::create_dir_all(&cfg.scratch_dir).with_context(|| format!("creating {}", cfg.scratch_dir.display()))?;
     sweep_scratch(&cfg.scratch_dir).await;
-    let claim = ClaimRequest { worker: cfg.name.clone(), accepts: cfg.accepts.clone(), encoders, transport: cfg.transport };
+    let claim = ClaimRequest { worker: cfg.name.clone(), accepts: cfg.accepts.clone(), encoders, transport: cfg.transport, scratch_free: None };
     let ctx = Arc::new(Ctx { client: ServerClient::new(&cfg.server_url, &cfg.token)?, cfg, claim });
     tracing::info!(
         name = %ctx.cfg.name,
@@ -64,7 +64,11 @@ async fn slot(ctx: Arc<Ctx>) {
     let idle = Duration::from_secs(ctx.cfg.poll_secs.max(1));
     let mut failures = 0u32;
     loop {
-        match ctx.client.claim(&ctx.claim).await {
+        let mut claim = ctx.claim.clone();
+        if ctx.cfg.transport == Transport::Http {
+            claim.scratch_free = crate::disk::available_space(&ctx.cfg.scratch_dir);
+        }
+        match ctx.client.claim(&claim).await {
             Ok(Some(a)) => match job::process(&ctx, a).await {
                 true => failures = 0,
                 false => {

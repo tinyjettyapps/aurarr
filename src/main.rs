@@ -1,6 +1,7 @@
 mod arr;
 mod cli;
 mod config;
+mod disk;
 mod jellyfin;
 mod lang;
 mod media;

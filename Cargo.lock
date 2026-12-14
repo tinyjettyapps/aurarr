@@ -83,6 +83,7 @@ dependencies = [
  "clap",
  "futures-util",
  "gethostname",
+ "libc",
  "reqwest",
  "rusqlite",
  "schemars",

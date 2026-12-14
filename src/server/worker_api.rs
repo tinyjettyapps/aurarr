@@ -18,6 +18,7 @@ use tower_http::services::ServeFile;
 use super::api::{ApiError, ApiResult};
 use super::db::{Fingerprint, JobRow};
 use super::{Shared, finalize, part_path};
+use crate::config::server::LibraryConfig;
 use crate::protocol::{Assignment, ClaimRequest, Complete, Fail, Heartbeat, HeartbeatReply};
 
 /// Read size for serving sources; the 64 KiB default costs a syscall per small chunk.
@@ -45,6 +46,33 @@ fn leased(s: &Shared, id: i64, lease: &str) -> ApiResult<JobRow> {
     s.db.leased_job(id, lease)?.ok_or_else(|| conflict("lease is no longer valid"))
 }
 
+/// Headroom kept free beyond a job's own files.
+const SPACE_MARGIN: u64 = 1 << 30;
+static LAST_SPACE_WARNING: AtomicU64 = AtomicU64::new(0);
+
+/// Why the job cannot run now for lack of disk: the worker's scratch needs the source and an
+/// output of up to the same size, the library's staging folder needs the output.
+fn short_of_space(s: &Shared, lib: &LibraryConfig, job: &JobRow, req: &ClaimRequest) -> Option<String> {
+    let size = job.source.size;
+    let staging = s.rt.cfg.library_staging(lib);
+    let worker_need = size.saturating_mul(2).saturating_add(SPACE_MARGIN);
+    let server_need = size.saturating_add(SPACE_MARGIN);
+    match (req.scratch_free, crate::disk::available_space(&staging)) {
+        (Some(free), _) if free < worker_need => Some(format!("worker scratch has {free} bytes free, needs {worker_need}")),
+        (_, Some(free)) if free < server_need => Some(format!("{} has {free} bytes free, needs {server_need}", staging.display())),
+        _ => None,
+    }
+}
+
+/// Logs at most every ten minutes, since every poll of an idle worker would repeat it.
+fn warn_space(id: i64, worker: &str, why: &str) {
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
+    let last = LAST_SPACE_WARNING.load(Ordering::Relaxed);
+    if now.saturating_sub(last) >= 600 && LAST_SPACE_WARNING.compare_exchange(last, now, Ordering::Relaxed, Ordering::Relaxed).is_ok() {
+        tracing::warn!(id, worker, "not enough disk space to start the job: {why}");
+    }
+}
+
 fn source_unchanged(job: &JobRow) -> bool {
     Fingerprint::of(std::path::Path::new(&job.path)).is_ok_and(|fp| fp == job.source)
 }
@@ -70,6 +98,10 @@ pub async fn claim(State(s): State<Shared>, Json(req): Json<ClaimRequest>) -> Ap
         // The next scan after the other links are gone queues it again.
         if let Some(n) = s.held_by_hardlinks(lib, std::path::Path::new(&job.path)) {
             s.db.set_status(job.id, None, "cancelled", Some(&format!("source has {n} hard links")))?;
+            continue;
+        }
+        if let Some(why) = short_of_space(&s, lib, &job, &req) {
+            warn_space(job.id, &req.worker, &why);
             continue;
         }
         let lease = new_lease();

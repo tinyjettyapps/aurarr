@@ -11,6 +11,9 @@ pub struct ClaimRequest {
     pub accepts: Vec<JobKind>,
     pub encoders: Vec<WorkerEncoder>,
     pub transport: Transport,
+    /// Free bytes in the worker's scratch folder (http transport). Older workers omit it.
+    #[serde(default)]
+    pub scratch_free: Option<u64>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
