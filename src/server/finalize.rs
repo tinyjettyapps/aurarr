@@ -63,14 +63,20 @@ async fn finalize(s: &Shared, id: i64) -> Result<()> {
 
     let ffprobe = &s.rt.cfg.ffprobe_path;
     let src_info = probe(ffprobe, &paths.source).await.context("probing source")?;
-    let verdict = match probe(ffprobe, &output).await {
-        Ok(out_info) => check(s, &job, &lib, &src_info, &out_info, &output).await?,
-        Err(e) => Verdict::Invalid(format!("output cannot be probed: {e:#}")),
+    // A stream copy gives the same output every time, so only an unreadable output (a damaged
+    // transfer) or an encode (another encoder may do better) is worth another attempt.
+    let (verdict, retry) = match probe(ffprobe, &output).await {
+        Ok(out_info) => (check(s, &job, &lib, &src_info, &out_info, &output).await?, job.plan.kind == JobKind::Encode),
+        Err(e) => (Verdict::Invalid(format!("output cannot be probed: {e:#}")), true),
     };
     match verdict {
         Verdict::Invalid(msg) => {
             tracing::warn!(id, "output rejected: {msg}");
-            s.db.requeue(id, None, &format!("verify: {msg}"), s.rt.cfg.max_attempts)?;
+            let msg = format!("verify: {msg}");
+            match retry {
+                true => s.db.requeue(id, None, &msg, s.rt.cfg.max_attempts)?,
+                false => s.db.set_status(id, None, "failed", Some(&msg))?,
+            };
             discard(&paths, &output);
             Ok(())
         }

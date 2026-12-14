@@ -9,7 +9,7 @@ use walkdir::WalkDir;
 
 use super::Shared;
 use super::db::{Fingerprint, NewJob, now};
-use super::swap::final_path;
+use super::swap::{TMP_SUFFIX, final_path};
 use crate::arr::{ArrItem, find_item};
 use crate::config::server::LibraryConfig;
 use crate::media::plan::{Decision, OriginalLanguage, PlanInput, plan};
@@ -70,7 +70,7 @@ async fn list_files(state: &Shared, lib: &LibraryConfig, root: PathBuf) -> Resul
                 .map(|e| e.to_string_lossy().to_lowercase())
                 .is_some_and(|e| exts.contains(&e));
             let s = p.to_string_lossy().to_lowercase();
-            ext_ok && !s.contains(".aurarr-tmp.") && !exclude.iter().any(|x| s.contains(x.as_str()))
+            ext_ok && !s.contains(TMP_SUFFIX) && !exclude.iter().any(|x| s.contains(x.as_str()))
         };
         WalkDir::new(&root)
             .follow_links(true)

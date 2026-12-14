@@ -11,6 +11,9 @@ use anyhow::{Context, Result, bail};
 
 use super::db::Fingerprint;
 
+/// Ends every temp file next to library files, so the arrs never take one for media.
+pub const TMP_SUFFIX: &str = ".aurarr-tmp";
+
 #[derive(Debug, Clone)]
 pub struct SwapPaths {
     pub source: PathBuf,
@@ -30,7 +33,7 @@ impl SwapPaths {
         Self {
             source: source.to_path_buf(),
             final_path: final_path(source, ext),
-            tmp: dir.join(format!(".{claim}.aurarr-tmp.{ext}")),
+            tmp: dir.join(format!(".{claim}.{ext}{TMP_SUFFIX}")),
             trash_file: trash_dir.join(source.file_name().unwrap_or_default()),
             trash_dir,
         }
@@ -215,6 +218,7 @@ mod tests {
         let b = SwapPaths::new(Path::new("/m/X.avi"), "mkv", trash, "2-bb");
         assert_eq!(a.final_path, b.final_path);
         assert_ne!(a.tmp, b.tmp);
+        assert!(a.tmp.to_string_lossy().ends_with(TMP_SUFFIX));
     }
 
     #[test]
