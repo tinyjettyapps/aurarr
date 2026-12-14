@@ -63,6 +63,11 @@
             "$ref": "#/$defs/PathMap"
           }
         },
+        "rename": {
+          "description": "After the rescan, ask the arr to rename the item's files to its naming format, so names\nthat mention codecs or audio match the new file. Implies `rescan`.",
+          "type": "boolean",
+          "default": false
+        },
         "rescan": {
           "description": "Ask the arr to rescan the item after a file is replaced.",
           "type": "boolean",
@@ -205,6 +210,21 @@
       },
       "additionalProperties": false
     },
+    "HardlinkPolicy": {
+      "description": "What to do with a file that has other hard links, e.g. a copy a torrent client still seeds.",
+      "oneOf": [
+        {
+          "description": "Leave it until the other links are gone. Replacing it would keep both versions on disk.",
+          "type": "string",
+          "const": "skip"
+        },
+        {
+          "description": "Process it anyway. The other links keep the original, so no space is freed until they go.",
+          "type": "string",
+          "const": "replace"
+        }
+      ]
+    },
     "HdrPolicy": {
       "oneOf": [
         {
@@ -342,6 +362,11 @@
         },
         "dolby_vision": {
           "$ref": "#/$defs/DolbyVisionPolicy",
+          "default": "skip"
+        },
+        "hardlinked": {
+          "description": "Files with other hard links. Checked at every scan, so a skipped file is processed once\nits other copies are deleted.",
+          "$ref": "#/$defs/HardlinkPolicy",
           "default": "skip"
         },
         "inherits": {
@@ -850,6 +875,13 @@
         "ffmpeg_path": {
           "type": "string",
           "default": "ffmpeg"
+        },
+        "ffmpeg_stall_secs": {
+          "description": "Kill ffmpeg when its output position stops advancing for this many seconds. 0 disables.",
+          "type": "integer",
+          "format": "uint64",
+          "default": 1800,
+          "minimum": 0
         },
         "max_jobs": {
           "description": "Jobs processed in parallel.",

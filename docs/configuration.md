@@ -31,7 +31,7 @@ The environment variable `AURARR_TOKEN`, when set and not blank, replaces `token
 | `verify` | 1s / 0.5% | Allowed duration difference between source and output |
 | `languages` | `{}` | Extra language aliases, e.g. `{ "Cantonese": ["yue", "chi", "zho"] }` |
 | `encoders` | `{}` | Override built-in encoder args or add encoders |
-| `arrs` | `{}` | Named Radarr/Sonarr instances: `kind`, `url`, `api_key`, `api_base` (`/api/v3`), `path_map`, `rescan` (true) |
+| `arrs` | `{}` | Named Radarr/Sonarr instances: `kind`, `url`, `api_key`, `api_base` (`/api/v3`), `path_map`, `rescan` (true), `rename` (false) |
 | `jellyfin` | none | `url`, `api_key`, `path_map`. Told about replaced files |
 | `profiles` | `{}` | Named profiles, see below |
 | `libraries` | `[]` | `name`, `path`, `profile` (`default`), `arr`, optional `staging_dir`, `trash_dir`, `retention_days` |
@@ -39,6 +39,8 @@ The environment variable `AURARR_TOKEN`, when set and not blank, replaces `token
 ### Storage layout
 
 A replacement renames the new file into place and hard-links the original into trash. Both only work when the staging/trash folder and the library are on the same filesystem **and the same mount point**. In Docker, two bind mounts of the same disk (`/srv/data/media:/media` and `/srv/data/trash:/trash`) count as different mount points. Otherwise every output and every original is copied in full, and the trash needs room for `retention_days` worth of originals. The server logs a warning at startup when this happens.
+
+A job is not started while the library's staging folder has less free space than the source plus 1 GiB, or the worker's `scratch_dir` less than twice the source plus 1 GiB. The server logs this at most every ten minutes.
 
 Mount one parent folder and keep staging and trash inside it, outside the library folders:
 
@@ -57,6 +59,14 @@ Mount one parent folder and keep staging and trash inside it, outside the librar
 - For Jellyfin, they turn the server's paths into Jellyfin's. The server sees `/data/media`, Jellyfin sees `/media`: `[{ "from": "/data/media", "to": "/media" }]`.
 
 When every container mounts the same host folder at the same path, no maps are needed.
+
+### Arrs
+
+After a replace the server asks the arr to rescan the movie or series. The arr folds a rescan into an identical one already running, which may have read the old file, so the server waits for that one to finish and asks again. With `rename`, the server waits for the rescan and then asks the arr to rename the item's files to its naming format, so names that mention the codec or audio match the new file. The arr renames every file of the item that does not match its format, not only the replaced one.
+
+If a profile sets `output_extension`, the arr sees the old file disappear on rescan. With "Unmonitor Deleted Movies" (Radarr) or "Unmonitor Deleted Episodes" (Sonarr) turned on under Media Management, the item is unmonitored. The server checks this setting at startup and logs a warning when it is on.
+
+Both arrs report English when TMDB's original language is not in their language table. When Radarr reports English but the original title is in a non-Latin script (e.g. `女兵外传`), the language is treated as unknown and audio is left alone. Sonarr sends no original title, so this check does not apply to series.
 
 ## Profiles
 
@@ -79,7 +89,8 @@ A profile with no fields changes nothing. Set only what you need. `inherits` nam
   "keep_attachments": true,
   "keep_data_streams": true,
   "output_extension": null,
-  "skip_when_only": []
+  "skip_when_only": [],
+  "hardlinked": "skip"
 }
 ```
 
@@ -94,6 +105,8 @@ In both lists, a track in the original language is never dropped while `"origina
 **Video.** Encoding happens only if `enabled`, the codec is not in `skip_codecs` or already a target, and at least one of `min_bitrate_kbps`, `min_size_mb`, `min_gb_per_hour` is exceeded (if none are set, every file qualifies). A worker uses the first target it has an encoder for. Hardware encoders are preferred; software encoders (`libx265`, `libsvtav1`, `libx264`) are used only with `allow_software`. If the result is not at least `min_savings_percent` smaller, it is discarded; if tracks were to be dropped, a stream-copy job is queued instead. HDR is skipped by default (`"hdr": "encode"` re-encodes as 10-bit). Dolby Vision files are skipped by default (`"remux_only"` allows track cleanup without re-encoding).
 
 **Skipping minor changes.** Every job copies the whole file to a worker and back, even when it only drops a few small tracks. `skip_when_only` lists track changes that are not worth that on their own: `"subtitles"`, `"audio"`, `"attachments"`, `"data"`. When every stream a plan would drop is of a listed kind and the video is not re-encoded, the file is skipped and the reason is saved, e.g. `only subtitles would change (skip_when_only); drop subtitle #2 (bul, subrip); ...`. If anything else changes, the job runs and drops the listed tracks too. With `["subtitles", "audio"]` only re-encodes run. The same check decides whether a stream-copy job is queued after an encode that saved too little. Already-queued jobs keep their plan; files evaluated before the change are re-evaluated by `aurarr scan --force`.
+
+**Hard links.** A file with other hard links (a torrent client still seeding the download, for example) is skipped by default (`"hardlinked": "skip"`): replacing it frees no space while the other copy exists, and the copy is no longer the same file. The file is listed as `hardlinked` and is picked up by a later scan once the other links are gone. `"replace"` processes such files anyway; the other links keep the original.
 
 ### Profile recipes
 
@@ -118,10 +131,11 @@ In both lists, a track in the original language is never dropped while `"origina
 | `encoders` | auto-detect | Encoder names in preference order. `null` test-encodes every known encoder at startup and keeps those that work |
 | `transport` | `http` | `http` (download/upload) or `direct` (shared mount) |
 | `path_map` | `[]` | Server path to local path, for `direct` |
-| `scratch_dir` | OS temp | Downloads and outputs while working (`http` only). Needs room for two copies of the largest file |
+| `scratch_dir` | OS temp | Downloads and outputs while working (`http` only). Needs room for two copies of the largest file; jobs that do not fit are left for another worker |
 | `ffmpeg_path` | `ffmpeg` | Set it explicitly for services: launchd and Task Scheduler do not use your shell's PATH |
 | `poll_secs` | 15 | Idle poll interval |
-| `transfer_idle_secs` | 300 | A download or upload that moves no data for this long is aborted and the job retried |
+| `transfer_idle_secs` | 300 | A download or upload that moves no data for this long is interrupted. Downloads resume where they stopped (up to 5 tries); uploads restart once |
+| `ffmpeg_stall_secs` | 1800 | ffmpeg is killed and the job fails when its output position does not advance for this long. 0 disables |
 
 Built-in encoders: `hevc_nvenc`, `hevc_videotoolbox`, `hevc_qsv`, `hevc_amf`, `hevc_vaapi`, `libx265`, `av1_nvenc`, `av1_qsv`, `av1_amf`, `av1_vaapi`, `libsvtav1`, `h264_nvenc`, `h264_videotoolbox`, `h264_qsv`, `h264_amf`, `libx264`. Override quality or add one under the server's `encoders`:
 

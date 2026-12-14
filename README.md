@@ -159,13 +159,13 @@ A file is re-evaluated only when its size or modification time changes, or with 
 
 ## What happens to a file
 
-1. Scan: ffprobe, ask the arr for the original language, build a plan. Nothing to do: recorded as skipped.
+1. Scan: ffprobe, ask the arr for the original language, build a plan. Nothing to do: recorded as skipped. Files with other hard links (still seeding) wait until those are gone, unless the profile sets `"hardlinked": "replace"`.
 2. A worker claims the job and holds a lease, renewed by heartbeats. If the source changes while it works, the job is cancelled. If the worker disappears, the job is requeued after `lease_secs`.
-3. The output is staged on the server and checked with ffprobe: expected stream counts, duration within tolerance, size savings for encodes.
+3. The output is staged on the server and checked with ffprobe: expected stream counts, duration within tolerance, size savings for encodes. A failed check of an encode requeues the job; a failed stream copy fails at once, since a retry would produce the same file.
 4. Replacement: the original is hard-linked (or copied) into `trash/<job id>-<lease>/`, the output is renamed into place with the original's permissions, and the arr and Jellyfin are told to rescan. A crash at any point is recovered at the next start.
 5. The trash entry is deleted after `retention_days`. To restore, copy it back from `trash/<job id>-<lease>/` (`jobs` shows the job id).
 
-Staged outputs from crashed or failed jobs are removed at server start. Worker scratch folders are removed at worker start.
+Staged outputs from crashed or failed jobs are removed at server start and every hour. Worker scratch folders are removed at worker start.
 
 ## Troubleshooting
 
