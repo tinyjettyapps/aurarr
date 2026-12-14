@@ -14,7 +14,7 @@ const BUILTIN: &[(&str, &[&str])] = &[
     ("Flemish", &["nl", "dut", "nld"]),
     ("Japanese", &["ja", "jpn"]),
     ("Icelandic", &["is", "ice", "isl"]),
-    ("Chinese", &["zh", "chi", "zho", "cmn", "yue"]),
+    ("Chinese", &["zh", "chi", "zho", "cmn", "yue", "cn"]),
     ("Russian", &["ru", "rus"]),
     ("Polish", &["pl", "pol"]),
     ("Vietnamese", &["vi", "vie"]),
@@ -61,6 +61,9 @@ const BUILTIN: &[(&str, &[&str])] = &[
     ("Mongolian", &["mn", "mon"]),
     ("Georgian", &["ka", "geo", "kat"]),
     ("Malay", &["ms", "may", "msa"]),
+    ("Irish", &["ga", "gle"]),
+    ("Azerbaijani", &["az", "aze"]),
+    ("Uzbek", &["uz", "uzb"]),
 ];
 
 /// Resolves language names and codes to the set of codes that may appear in a file.
