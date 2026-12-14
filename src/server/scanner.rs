@@ -1,24 +1,17 @@
 //! Walks libraries, plans each changed file and queues jobs.
-use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, bail};
 use futures_util::StreamExt;
-use tokio::sync::OnceCell;
 use walkdir::WalkDir;
 
 use super::Shared;
 use super::db::{Fingerprint, NewJob, now};
 use super::swap::{TMP_SUFFIX, final_path};
-use crate::arr::{ArrItem, find_item};
 use crate::config::server::LibraryConfig;
 use crate::media::plan::{Decision, OriginalLanguage, PlanInput, plan};
 use crate::media::probe::probe;
 use crate::protocol::{ScanEntry, ScanRequest};
-
-/// Arr item lists, fetched at most once per scan and only when a file needs one.
-/// Err holds the fetch error.
-type ArrCache = HashMap<String, OnceCell<Result<Vec<ArrItem>, String>>>;
 
 /// Meta key set once a full scan has walked every library root.
 pub const INITIAL_SCAN_KEY: &str = "initial_scan_done";
@@ -32,7 +25,6 @@ pub async fn scan(state: &Shared, req: &ScanRequest) -> Result<Vec<ScanEntry>> {
         },
         None => state.rt.cfg.libraries.iter().map(|l| (l.clone(), l.path.clone())).collect(),
     };
-    let cache: ArrCache = targets.iter().filter_map(|(l, _)| l.arr.clone()).map(|a| (a, OnceCell::new())).collect();
     let concurrency = state.rt.cfg.scan.probe_concurrency.max(1);
     let mut out = Vec::new();
     // A missing root (e.g. an unmounted share) must not count as a completed initial scan.
@@ -40,9 +32,9 @@ pub async fn scan(state: &Shared, req: &ScanRequest) -> Result<Vec<ScanEntry>> {
     for (lib, root) in targets {
         every_root &= tokio::fs::metadata(&root).await.is_ok_and(|m| m.is_dir());
         let files = list_files(state, &lib, root).await?;
-        let (lib, cache) = (&lib, &cache);
+        let lib = &lib;
         let entries = futures_util::stream::iter(files)
-            .map(move |file| async move { evaluate(state, lib, &file, req, cache).await })
+            .map(move |file| async move { evaluate(state, lib, &file, req).await })
             .buffered(concurrency)
             .filter_map(std::future::ready)
             .collect::<Vec<_>>()
@@ -113,7 +105,6 @@ pub async fn evaluate(
     lib: &LibraryConfig,
     path: &Path,
     req: &ScanRequest,
-    cache: &ArrCache,
 ) -> Option<ScanEntry> {
     let p = path.to_string_lossy().to_string();
     let db = &state.db;
@@ -139,6 +130,10 @@ pub async fn evaluate(
     if db.has_active_job(&p).unwrap_or(true) {
         return entry(&p, "active", vec![]);
     }
+    // Not recorded: removing the other links changes neither size nor mtime.
+    if let Some(n) = state.held_by_hardlinks(lib, path) {
+        return entry(&p, "hardlinked", vec![format!("{n} hard links; processed once the other copies are gone")]);
+    }
     let info = match probe(&state.rt.cfg.ffprobe_path, path).await {
         Ok(i) => i,
         Err(e) => {
@@ -148,7 +143,7 @@ pub async fn evaluate(
             return entry(&p, "error", vec![format!("{e:#}")]);
         }
     };
-    let (original, arr_id) = original_for(state, lib, &p, cache).await;
+    let (original, arr_id) = original_for(state, lib, &p).await;
     let profile = state.rt.profiles.get(&lib.profile)?;
     let source_ext = path.extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_default();
     let input = PlanInput {
@@ -190,28 +185,14 @@ pub async fn evaluate(
 }
 
 /// Original language for a file, and the arr item id used for rescans.
-async fn original_for(state: &Shared, lib: &LibraryConfig, path: &str, cache: &ArrCache) -> (OriginalLanguage, Option<i64>) {
-    let Some(name) = &lib.arr else {
+async fn original_for(state: &Shared, lib: &LibraryConfig, path: &str) -> (OriginalLanguage, Option<i64>) {
+    let Some(client) = lib.arr.as_ref().and_then(|name| state.arrs.get(name)) else {
         return (OriginalLanguage::Unknown, None);
     };
-    let (Some(client), Some(cell)) = (state.arrs.get(name), cache.get(name)) else {
-        return (OriginalLanguage::Unknown, None);
-    };
-    let fetched = cell
-        .get_or_init(|| async {
-            let fetched = client.items().await.map_err(|e| format!("{e:#}"));
-            if let Err(e) = &fetched {
-                tracing::warn!(arr = %name, "lookup failed: {e}");
-            }
-            fetched
-        })
-        .await;
-    match fetched {
-        Err(e) => (OriginalLanguage::Unavailable(e.clone()), None),
-        Ok(items) => match find_item(items, path) {
-            Some(item) => (item.original.clone(), Some(item.id)),
-            None => (OriginalLanguage::Unknown, None),
-        },
+    match client.lookup(path).await {
+        Err(e) => (OriginalLanguage::Unavailable(e), None),
+        Ok(Some(item)) => (item.original, Some(item.id)),
+        Ok(None) => (OriginalLanguage::Unknown, None),
     }
 }
 

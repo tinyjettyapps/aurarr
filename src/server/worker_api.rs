@@ -59,12 +59,17 @@ pub async fn claim(State(s): State<Shared>, Json(req): Json<ClaimRequest>) -> Ap
                 None => continue,
             },
         };
-        if s.library(&job.library).is_none() {
+        let Some(lib) = s.library(&job.library) else {
             s.db.set_status(job.id, None, "cancelled", Some("library is no longer configured"))?;
             continue;
-        }
+        };
         if !source_unchanged(&job) {
             s.db.set_status(job.id, None, "cancelled", Some("source changed or missing before start"))?;
+            continue;
+        }
+        // The next scan after the other links are gone queues it again.
+        if let Some(n) = s.held_by_hardlinks(lib, std::path::Path::new(&job.path)) {
+            s.db.set_status(job.id, None, "cancelled", Some(&format!("source has {n} hard links")))?;
             continue;
         }
         let lease = new_lease();

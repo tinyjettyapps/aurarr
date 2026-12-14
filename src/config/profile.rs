@@ -42,6 +42,16 @@ pub enum DolbyVisionPolicy {
     RemuxOnly,
 }
 
+/// What to do with a file that has other hard links, e.g. a copy a torrent client still seeds.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum HardlinkPolicy {
+    /// Leave it until the other links are gone. Replacing it would keep both versions on disk.
+    Skip,
+    /// Process it anyway. The other links keep the original, so no space is freed until they go.
+    Replace,
+}
+
 /// A kind of track change that `skip_when_only` can mark as not worth a job on its own.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
@@ -163,6 +173,9 @@ pub struct Profile {
     /// (and the video is not re-encoded), the file is skipped instead of sent to a worker.
     /// E.g. ["subtitles"] skips files that would only lose subtitles.
     pub skip_when_only: Vec<TrackChange>,
+    /// Files with other hard links. Checked at every scan, so a skipped file is processed once
+    /// its other copies are deleted.
+    pub hardlinked: HardlinkPolicy,
 }
 
 impl Default for Profile {
@@ -176,6 +189,7 @@ impl Default for Profile {
             keep_data_streams: true,
             output_extension: None,
             skip_when_only: vec![],
+            hardlinked: HardlinkPolicy::Skip,
         }
     }
 }
@@ -264,6 +278,7 @@ mod tests {
         let p = resolve_profiles(&raw(json!({ "x": {} }))).unwrap();
         assert_eq!(p["x"].audio.keep, vec!["*"]);
         assert!(!p["x"].video.enabled);
+        assert_eq!(p["x"].hardlinked, HardlinkPolicy::Skip);
     }
 
     #[test]

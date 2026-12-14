@@ -11,7 +11,7 @@ pub mod webhook;
 pub mod worker_api;
 
 use std::collections::BTreeMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -19,6 +19,7 @@ use anyhow::{Context, Result};
 
 use crate::arr::ArrClient;
 use crate::config::ServerRuntime;
+use crate::config::profile::HardlinkPolicy;
 use crate::config::server::{LibraryConfig, ScanOnStart};
 use crate::lang::LanguageTable;
 use crate::protocol::ScanRequest;
@@ -62,6 +63,16 @@ impl AppState {
         self.rt.cfg.library_for(path)
     }
 
+    /// The link count of a file the library's profile leaves alone while it has other hard
+    /// links. None when the file may be processed.
+    pub fn held_by_hardlinks(&self, lib: &LibraryConfig, path: &Path) -> Option<u64> {
+        let profile = self.rt.profiles.get(&lib.profile)?;
+        if profile.hardlinked == HardlinkPolicy::Replace {
+            return None;
+        }
+        fs_check::link_count(path).filter(|&n| n > 1)
+    }
+
     /// Where a worker's output for this job lease is staged.
     pub fn staging_path(&self, job: &JobRow, lease: &str) -> Option<PathBuf> {
         let lib = self.library(&job.library)?;
@@ -78,7 +89,7 @@ impl AppState {
     }
 }
 
-pub fn part_path(staged: &std::path::Path) -> PathBuf {
+pub fn part_path(staged: &Path) -> PathBuf {
     let mut s = staged.as_os_str().to_owned();
     s.push(".part");
     PathBuf::from(s)

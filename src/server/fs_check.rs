@@ -1,5 +1,20 @@
-//! Detects staging/trash locations that cannot be renamed or hard-linked into a library.
+//! Filesystem facts: staging/trash locations that cannot be renamed or hard-linked into a
+//! library, and files with other hard links.
 use std::path::{Path, PathBuf};
+
+/// Number of hard links to a file. None where the platform does not report it.
+pub fn link_count(path: &Path) -> Option<u64> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        std::fs::metadata(path).ok().map(|m| m.nlink())
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = path;
+        None
+    }
+}
 
 /// Logs a warning when replacing files would need full copies: `dir` is on another filesystem
 /// than `library`, or on Linux on another mount point of the same filesystem (Docker bind mounts
@@ -72,6 +87,17 @@ fn unescape(s: &str) -> PathBuf {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(unix)]
+    #[test]
+    fn counts_hard_links() {
+        let dir = tempfile::tempdir().unwrap();
+        let a = dir.path().join("a.mkv");
+        std::fs::write(&a, b"x").unwrap();
+        assert_eq!(link_count(&a), Some(1));
+        std::fs::hard_link(&a, dir.path().join("b.mkv")).unwrap();
+        assert_eq!(link_count(&a), Some(2));
+    }
 
     const INFO: &str = "\
 22 1 8:1 / / rw - ext4 /dev/sda1 rw
