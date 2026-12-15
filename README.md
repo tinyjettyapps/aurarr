@@ -103,6 +103,7 @@ Each worker needs ffmpeg 5.0 or newer and the binary, built with `cargo build --
    launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.aurarr.worker.plist
    tail -f ~/Library/Logs/aurarr-worker.log
    ```
+5. If the log shows `No route to host` for a LAN server, allow `aurarr` under System Settings > Privacy & Security > Local Network, then `launchctl kickstart -k gui/$(id -u)/com.aurarr.worker`. A process started by launchd does not inherit Terminal's permission. Replacing the binary can ask again.
 
 Workers can come and go. A job held by a worker that disappears is requeued after `lease_secs`.
 
